@@ -18,6 +18,7 @@ import {
 } from './utils/hikeTiming';
 import { loadSavedSettings, saveSettingsCookie } from './utils/settingsCookie';
 import { buildShareableTripUrl, parseTripStateFromUrl } from './utils/shareUrl';
+import { APP_GIT_HASH, APP_VERSION } from './version';
 import { CoastalMap } from './components/CoastalMap';
 import { TripTideOverview } from './components/TripTideOverview';
 import { ItinerarySchedule } from './components/ItinerarySchedule';
@@ -660,6 +661,28 @@ export function App() {
           >
             <Github size={13} />
             github.com/mkmccarty/LostCoastTrail
+          </a>
+          <span style={{ color: 'var(--border-bright)' }}>·</span>
+          <a
+            href={
+              APP_GIT_HASH && APP_GIT_HASH !== 'dev'
+                ? `https://github.com/mkmccarty/LostCoastTrail/commit/${APP_GIT_HASH}`
+                : 'https://github.com/mkmccarty/LostCoastTrail'
+            }
+            target="_blank"
+            rel="noreferrer"
+            className="mono"
+            title="Build version (ISO Year.Week - commits - commit hash)"
+            style={{
+              fontSize: '0.73rem',
+              color: 'var(--text-secondary)',
+              background: 'var(--bg-panel)',
+              border: '1px solid var(--border)',
+              borderRadius: 5,
+              padding: '1px 7px',
+            }}
+          >
+            {APP_VERSION}
           </a>
         </div>
       </footer>

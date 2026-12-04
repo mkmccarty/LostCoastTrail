@@ -25,6 +25,7 @@ import {
 import { formatMinutesAsTime, getDaylightForDate } from '../utils/solarUtils';
 import { getMoonPhase } from '../utils/moonUtils';
 import { CHECKLIST_ITEMS } from './TrailChecklistCard';
+import { APP_VERSION } from '../version';
 
 interface PrintTripSheetProps {
   startDateStr: string;
@@ -1314,9 +1315,10 @@ export const PrintTripSheet: React.FC<PrintTripSheetProps> = ({
             Range trail/tide advisories before entering any tidal pinch zone.
           </div>
           <div style={{ marginTop: 3 }}>
-            <strong>Attribution &amp; License:</strong> Lost Coast Trail Tide &amp; Permit Planner ·
-            Data from NOAA CO-OPS, Open-Meteo, BLM King Range NCA &amp; BigDirtyHikes · Licensed
-            under CC BY 4.0 · Source: github.com/mkmccarty/LostCoastTrail
+            <strong>Attribution &amp; License:</strong> Lost Coast Trail Tide &amp; Permit Planner (
+            <span className="mono">{APP_VERSION}</span>) · Data from NOAA CO-OPS, Open-Meteo, BLM
+            King Range NCA &amp; BigDirtyHikes · Licensed under CC BY 4.0 · Source:
+            github.com/mkmccarty/LostCoastTrail
           </div>
         </div>
       </div>
