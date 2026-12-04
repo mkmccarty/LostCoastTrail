@@ -1,13 +1,18 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { formatDisplayDate, getPermitDetails } from '../utils/permitUtils';
 import { Ticket, ExternalLink, CalendarClock, Users, Flame } from 'lucide-react';
 
 interface PermitPlannerCardProps {
   startDateStr: string;
+  groupSize: number;
+  onChangeGroupSize: (size: number) => void;
 }
 
-export const PermitPlannerCard: React.FC<PermitPlannerCardProps> = ({ startDateStr }) => {
-  const [groupSize, setGroupSize] = useState(2);
+export const PermitPlannerCard: React.FC<PermitPlannerCardProps> = ({
+  startDateStr,
+  groupSize,
+  onChangeGroupSize,
+}) => {
   const permit = getPermitDetails(startDateStr);
   const totalCost = permit.reservationFee + permit.perPersonFee * groupSize;
 
@@ -116,7 +121,7 @@ export const PermitPlannerCard: React.FC<PermitPlannerCardProps> = ({ startDateS
               <Users size={11} />
               <select
                 value={groupSize}
-                onChange={(e) => setGroupSize(Number(e.target.value))}
+                onChange={(e) => onChangeGroupSize(Number(e.target.value))}
                 style={{
                   background: 'var(--bg-app)',
                   color: 'var(--text-primary)',

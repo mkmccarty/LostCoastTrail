@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { ShieldAlert, CheckSquare, Square, Car, ExternalLink } from 'lucide-react';
 
-const CHECKLIST_ITEMS = [
+export const CHECKLIST_ITEMS = [
   {
     id: 'bear-can',
     label: 'Hard-sided bear canister (1 per person, no exceptions)',
@@ -34,13 +34,15 @@ const CHECKLIST_ITEMS = [
   },
 ];
 
-export const TrailChecklistCard: React.FC = () => {
-  const [checked, setChecked] = useState<Record<string, boolean>>({});
+interface TrailChecklistCardProps {
+  checked: Record<string, boolean>;
+  onToggle: (id: string) => void;
+}
 
-  const toggle = (id: string) => {
-    setChecked((prev) => ({ ...prev, [id]: !prev[id] }));
-  };
-
+export const TrailChecklistCard: React.FC<TrailChecklistCardProps> = ({
+  checked,
+  onToggle,
+}) => {
   const doneCount = CHECKLIST_ITEMS.filter((i) => checked[i.id]).length;
 
   return (
@@ -61,7 +63,7 @@ export const TrailChecklistCard: React.FC = () => {
           return (
             <div
               key={item.id}
-              onClick={() => toggle(item.id)}
+              onClick={() => onToggle(item.id)}
               style={{
                 display: 'flex',
                 alignItems: 'flex-start',

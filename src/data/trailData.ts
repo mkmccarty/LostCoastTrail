@@ -721,7 +721,7 @@ export interface DayEndStepOptions {
   nextLocation: Waypoint | null;
 }
 
-function describeLegNote(fromId: string, toId: string, direction: Direction): string {
+export function describeLegNote(fromId: string, toId: string, direction: Direction): string {
   const fromWp = WAYPOINT_BY_ID[fromId];
   const toWp = WAYPOINT_BY_ID[toId];
   const fromName = fromWp?.name.replace(' (Shelter Cove)', '') ?? fromId;
@@ -825,4 +825,32 @@ export function slideItineraryDayEnd(
     if (idx === boundaryDayIdx + 1) return updatedB;
     return d;
   });
+}
+
+/**
+ * Reconstructs a custom contiguous itinerary from an ordered array of waypoint IDs
+ * `[day1From, day1To, day2To, ..., lastDayTo]`.
+ */
+export function buildItineraryFromStops(
+  stopIds: string[],
+  direction: Direction
+): ItineraryDayTemplate[] | null {
+  if (stopIds.length < 3 || stopIds.length > 12) return null;
+  for (const id of stopIds) {
+    if (!WAYPOINT_BY_ID[id]) return null;
+  }
+
+  const days: ItineraryDayTemplate[] = [];
+  for (let i = 0; i < stopIds.length - 1; i++) {
+    const fromId = stopIds[i];
+    const toId = stopIds[i + 1];
+    days.push({
+      dayNumber: i + 1,
+      fromId,
+      toId,
+      zonesCrossed: getZonesCrossedOnLeg(fromId, toId, direction),
+      campNote: describeLegNote(fromId, toId, direction),
+    });
+  }
+  return days;
 }

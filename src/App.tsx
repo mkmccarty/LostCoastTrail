@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Direction,
   WAYPOINT_BY_ID,
@@ -17,6 +17,7 @@ import {
   travelMinutesBetweenMiles,
 } from './utils/hikeTiming';
 import { loadSavedSettings, saveSettingsCookie } from './utils/settingsCookie';
+import { buildShareableTripUrl, parseTripStateFromUrl } from './utils/shareUrl';
 import { CoastalMap } from './components/CoastalMap';
 import { TripTideOverview } from './components/TripTideOverview';
 import { ItinerarySchedule } from './components/ItinerarySchedule';
@@ -26,6 +27,7 @@ import { BestDatesStrip } from './components/BestDatesStrip';
 import { AlmanacCard } from './components/AlmanacCard';
 import { DisclaimerModal } from './components/DisclaimerModal';
 import { AnnualCalendarModal } from './components/AnnualCalendarModal';
+import { PrintTripSheet } from './components/PrintTripSheet';
 import {
   Mountain,
   ChevronLeft,
@@ -34,47 +36,162 @@ import {
   Loader2,
   AlertCircle,
   Calendar,
+  Link2,
+  Check,
+  Printer,
+  Github,
+  Scale,
 } from 'lucide-react';
 
 export function App() {
-  const initialSettings = useMemo(() => loadSavedSettings(), []);
+  const initialUrlState = useMemo(() => parseTripStateFromUrl(), []);
+  const initialCookieSettings = useMemo(() => loadSavedSettings(), []);
 
-  // Restore saved settings from cookie (snapping past dates to today), or default to +90d
+  // Priority: 1) Shareable URL parameters, 2) Saved cookie (snapping past dates), 3) +90d default
   const [startDateStr, setStartDateStr] = useState<string>(() => {
-    if (initialSettings) return initialSettings.startDateStr;
+    if (initialUrlState?.startDateStr) return initialUrlState.startDateStr;
+    if (initialCookieSettings) return initialCookieSettings.startDateStr;
     const d = new Date();
     d.setDate(d.getDate() + 90);
     return formatYMD(d);
   });
   const [tripDays, setTripDays] = useState<number>(
-    () => initialSettings?.tripDays ?? 3
+    () => initialUrlState?.tripDays ?? initialCookieSettings?.tripDays ?? 3
   );
   const [direction, setDirection] = useState<Direction>(
-    () => initialSettings?.direction ?? 'N_TO_S'
+    () => initialUrlState?.direction ?? initialCookieSettings?.direction ?? 'N_TO_S'
   );
-  const [selectedDayIdx, setSelectedDayIdx] = useState<number>(0);
+  const [selectedDayIdx, setSelectedDayIdx] = useState<number>(
+    () => initialUrlState?.selectedDayIdx ?? 0
+  );
   const [selectedMinutes, setSelectedMinutes] = useState<number>(9 * 60); // 9:00 AM
-  const [dayStartOverrides, setDayStartOverrides] = useState<Record<number, number>>({});
-
-  // Persist user settings to cookie whenever they change
-  useEffect(() => {
-    saveSettingsCookie({ startDateStr, tripDays, direction });
-  }, [startDateStr, tripDays, direction]);
+  const [dayStartOverrides, setDayStartOverrides] = useState<Record<number, number>>(
+    () => initialUrlState?.dayStartOverrides ?? {}
+  );
+  const [customItinerary, setCustomItinerary] = useState<ItineraryDayTemplate[] | null>(
+    () => initialUrlState?.customItinerary ?? null
+  );
 
   const [tideResult, setTideResult] = useState<TideFetchResult | null>(null);
   const [loadingTides, setLoadingTides] = useState<boolean>(true);
   const [calendarOpen, setCalendarOpen] = useState<boolean>(false);
-  const [customItinerary, setCustomItinerary] = useState<ItineraryDayTemplate[] | null>(null);
+  const [copiedLink, setCopiedLink] = useState<boolean>(false);
+  const [groupSize, setGroupSize] = useState<number>(2);
+  const [checklistChecked, setChecklistChecked] = useState<Record<string, boolean>>({});
+  const copyTimeoutRef = useRef<number | null>(null);
 
-  // Reset custom split when tripDays or direction changes
+  // Persist base settings to cookie whenever they change
   useEffect(() => {
-    setCustomItinerary(null);
-  }, [tripDays, direction]);
-
-  // Reset manual start-time overrides when base trip parameters change
-  useEffect(() => {
-    setDayStartOverrides({});
+    saveSettingsCookie({ startDateStr, tripDays, direction });
   }, [startDateStr, tripDays, direction]);
+
+  // If the page already has ?date= query params in the address bar, keep them in sync as settings change
+  useEffect(() => {
+    if (!window.location.search.includes('date=')) return;
+    const updatedUrl = buildShareableTripUrl({
+      startDateStr,
+      tripDays,
+      direction,
+      customItinerary,
+      dayStartOverrides,
+      selectedDayIdx,
+    });
+    window.history.replaceState(null, '', updatedUrl);
+  }, [
+    startDateStr,
+    tripDays,
+    direction,
+    customItinerary,
+    dayStartOverrides,
+    selectedDayIdx,
+  ]);
+
+  const handleCopyShareLink = async () => {
+    const shareUrl = buildShareableTripUrl({
+      startDateStr,
+      tripDays,
+      direction,
+      customItinerary,
+      dayStartOverrides,
+      selectedDayIdx,
+    });
+
+    window.history.replaceState(null, '', shareUrl);
+
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = shareUrl;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+
+    setCopiedLink(true);
+    if (copyTimeoutRef.current !== null) {
+      window.clearTimeout(copyTimeoutRef.current);
+    }
+    copyTimeoutRef.current = window.setTimeout(() => {
+      setCopiedLink(false);
+    }, 2200);
+  };
+
+  const currentShareUrl = useMemo(
+    () =>
+      buildShareableTripUrl({
+        startDateStr,
+        tripDays,
+        direction,
+        customItinerary,
+        dayStartOverrides,
+        selectedDayIdx,
+      }),
+    [
+      startDateStr,
+      tripDays,
+      direction,
+      customItinerary,
+      dayStartOverrides,
+      selectedDayIdx,
+    ]
+  );
+
+  const handlePrintPdf = () => {
+    const prevTitle = document.title;
+    document.title = `Lost-Coast-Trail-Plan-${startDateStr}-${itinerary.length}d`;
+    window.print();
+    window.setTimeout(() => {
+      document.title = prevTitle;
+    }, 500);
+  };
+
+  const handleToggleChecklistItem = (id: string) => {
+    setChecklistChecked((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const updateStartDate = (nextYmd: string, resetSelectedDay = false) => {
+    setStartDateStr(nextYmd);
+    setDayStartOverrides({});
+    if (resetSelectedDay) {
+      setSelectedDayIdx(0);
+    }
+  };
+
+  const updateTripDays = (nextDays: number) => {
+    setTripDays(nextDays);
+    setCustomItinerary(null);
+    setDayStartOverrides({});
+  };
+
+  const updateDirection = (nextDir: Direction) => {
+    setDirection(nextDir);
+    setCustomItinerary(null);
+    setDayStartOverrides({});
+  };
 
   const itinerary = useMemo(
     () => customItinerary ?? getItinerary(tripDays, direction),
@@ -229,14 +346,13 @@ export function App() {
   };
 
   const shiftStartDate = (delta: number) => {
-    setStartDateStr((prev) => addDaysYMD(prev, delta));
+    updateStartDate(addDaysYMD(startDateStr, delta));
   };
 
   const jumpToTodayPlus = (daysAhead: number) => {
     const d = new Date();
     d.setDate(d.getDate() + daysAhead);
-    setStartDateStr(formatYMD(d));
-    setSelectedDayIdx(0);
+    updateStartDate(formatYMD(d), true);
   };
 
   return (
@@ -247,13 +363,10 @@ export function App() {
         onClose={() => setCalendarOpen(false)}
         selectedStartDateStr={startDateStr}
         tripDays={tripDays}
-        onChangeTripDays={setTripDays}
+        onChangeTripDays={updateTripDays}
         direction={direction}
-        onChangeDirection={setDirection}
-        onSelectStartDate={(ymd) => {
-          setStartDateStr(ymd);
-          setSelectedDayIdx(0);
-        }}
+        onChangeDirection={updateDirection}
+        onSelectStartDate={(ymd) => updateStartDate(ymd, true)}
       />
       {/* Header */}
       <header className="top-header">
@@ -269,7 +382,7 @@ export function App() {
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           {loadingTides && (
             <span className="badge badge-ocean">
               <Loader2 size={12} className="spin" /> Fetching NOAA Tides…
@@ -280,6 +393,39 @@ export function App() {
               <AlertCircle size={12} /> Offline Tide Estimate
             </span>
           )}
+          <button
+            type="button"
+            className="btn"
+            style={{ fontSize: '0.79rem', padding: '6px 11px' }}
+            onClick={handlePrintPdf}
+            title="Save as PDF or print your full trip plan (map, daily tide charts, permit details & checklist)"
+          >
+            <Printer size={15} /> Export PDF
+          </button>
+          <button
+            type="button"
+            className={`btn ${copiedLink ? 'btn-active' : ''}`}
+            style={{
+              fontSize: '0.79rem',
+              padding: '6px 11px',
+              borderColor: copiedLink ? 'var(--safe)' : undefined,
+              color: copiedLink ? 'var(--safe)' : undefined,
+              background: copiedLink ? 'var(--safe-bg)' : undefined,
+            }}
+            onClick={handleCopyShareLink}
+            title="Copy shareable link with your current start date, camps, splits, and start times"
+            aria-label="Copy link with current trip settings"
+          >
+            {copiedLink ? (
+              <>
+                <Check size={15} /> Link Copied!
+              </>
+            ) : (
+              <>
+                <Link2 size={15} /> Copy Trip Link
+              </>
+            )}
+          </button>
         </div>
       </header>
 
@@ -301,7 +447,7 @@ export function App() {
             className="date-input"
             value={startDateStr}
             onChange={(e) => {
-              if (e.target.value) setStartDateStr(e.target.value);
+              if (e.target.value) updateStartDate(e.target.value);
             }}
           />
           <button
@@ -351,7 +497,7 @@ export function App() {
                 key={d}
                 type="button"
                 className={tripDays === d ? 'active' : ''}
-                onClick={() => setTripDays(d)}
+                onClick={() => updateTripDays(d)}
               >
                 {d}d
               </button>
@@ -368,14 +514,14 @@ export function App() {
             <button
               type="button"
               className={direction === 'N_TO_S' ? 'active' : ''}
-              onClick={() => setDirection('N_TO_S')}
+              onClick={() => updateDirection('N_TO_S')}
             >
               N → S (Mattole → Black Sands)
             </button>
             <button
               type="button"
               className={direction === 'S_TO_N' ? 'active' : ''}
-              onClick={() => setDirection('S_TO_N')}
+              onClick={() => updateDirection('S_TO_N')}
             >
               <ArrowUpDown size={12} style={{ marginRight: 4, verticalAlign: 'middle' }} />
               S → N (Black Sands → Mattole)
@@ -389,10 +535,7 @@ export function App() {
         selectedStartDateStr={startDateStr}
         candidates={candidateDates}
         loading={loadingTides}
-        onSelectStartDate={(ymd) => {
-          setStartDateStr(ymd);
-          setSelectedDayIdx(0);
-        }}
+        onSelectStartDate={(ymd) => updateStartDate(ymd, true)}
       />
 
       {/* Main Dashboard Grid */}
@@ -448,13 +591,91 @@ export function App() {
           />
 
           <div className="two-col-sub">
-            <PermitPlannerCard startDateStr={startDateStr} />
-            <TrailChecklistCard />
+            <PermitPlannerCard
+              startDateStr={startDateStr}
+              groupSize={groupSize}
+              onChangeGroupSize={setGroupSize}
+            />
+            <TrailChecklistCard
+              checked={checklistChecked}
+              onToggle={handleToggleChecklistItem}
+            />
           </div>
 
           <AlmanacCard startDateStr={startDateStr} />
         </div>
       </div>
+
+      {/* Footer Attribution, License & Source Repository */}
+      <footer className="site-footer">
+        <div className="site-footer-row">
+          <span>
+            <strong>Lost Coast Trail · Tide &amp; Permit Planner</strong> — Data &amp; trail
+            references from{' '}
+            <a
+              href="https://tidesandcurrents.noaa.gov/noaatidepredictions.html?id=9418024"
+              target="_blank"
+              rel="noreferrer"
+            >
+              NOAA CO-OPS (#9418024)
+            </a>
+            ,{' '}
+            <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">
+              Open-Meteo
+            </a>
+            ,{' '}
+            <a href="https://www.recreation.gov/permits/445864" target="_blank" rel="noreferrer">
+              BLM King Range NCA
+            </a>
+            , and{' '}
+            <a
+              href="https://bigdirtyhikes.com/guides/lost-coast-trail-permit"
+              target="_blank"
+              rel="noreferrer"
+            >
+              BigDirtyHikes
+            </a>
+            . Not an official BLM or NOAA product; always verify conditions before hiking.
+          </span>
+        </div>
+        <div className="site-footer-links">
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <Scale size={13} color="#6c8296" />
+            Licensed under{' '}
+            <a
+              href="https://creativecommons.org/licenses/by/4.0/"
+              target="_blank"
+              rel="noreferrer"
+            >
+              CC BY 4.0
+            </a>{' '}
+            (© 2026 Contributors)
+          </span>
+          <span style={{ color: 'var(--border-bright)' }}>·</span>
+          <a
+            href="https://github.com/mkmccarty/LostCoastTrail"
+            target="_blank"
+            rel="noreferrer"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 500 }}
+          >
+            <Github size={13} />
+            github.com/mkmccarty/LostCoastTrail
+          </a>
+        </div>
+      </footer>
+
+      {/* Hidden on screen; renders full multi-page vector PDF packet on Export PDF / Cmd+P */}
+      <PrintTripSheet
+        startDateStr={startDateStr}
+        direction={direction}
+        itinerary={itinerary}
+        dayPlans={dayPlans}
+        tidesByDate={tideResult?.byDate ?? {}}
+        groupSize={groupSize}
+        checklistChecked={checklistChecked}
+        shareUrl={currentShareUrl}
+        source={tideResult?.source ?? 'noaa'}
+      />
     </div>
   );
 }
