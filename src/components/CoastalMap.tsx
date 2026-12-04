@@ -1,17 +1,35 @@
-import React, { useMemo, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import {
   Direction,
+  ItineraryDayTemplate,
   TIDE_ZONES,
   TideZone,
   WAYPOINTS,
+  WAYPOINT_BY_ID,
   Waypoint,
   getDirectionalMile,
 } from '../data/trailData';
+import {
+  DayHikePlan,
+  PlannedZoneCrossing,
+  travelMinutesBetweenMiles,
+} from '../utils/hikeTiming';
+import { addDaysYMD, formatShortDate } from '../utils/permitUtils';
 import { formatMinutesAsTime } from '../utils/solarUtils';
-import { Compass, Droplets, Tent, AlertTriangle, CheckCircle2, Info } from 'lucide-react';
+import {
+  Compass,
+  Droplets,
+  Tent,
+  AlertTriangle,
+  CheckCircle2,
+  Info,
+  Clock,
+} from 'lucide-react';
 
 interface CoastalMapProps {
   direction: Direction;
+  itinerary: ItineraryDayTemplate[];
+  dayPlans: DayHikePlan[];
   activeFromId: string;
   activeToId: string;
   currentHeightFt: number | null;
@@ -20,55 +38,81 @@ interface CoastalMapProps {
   selectedDateStr: string;
 }
 
-// Bounding box for King Range coast
-const LAT_MAX = 40.312;
-const LAT_MIN = 40.012;
-const LON_MIN = -124.385;
-const LON_MAX = -124.045;
+// Bounding box sized with extra east & south breathing room so lower-right labels never squeeze
+const LAT_MAX = 40.315;
+const LAT_MIN = 40.002;
+const LON_MIN = -124.405;
+const LON_MAX = -123.875;
 
-const SVG_W = 400;
-const SVG_H = 600;
-const PAD_X = 36;
-const PAD_Y = 28;
+const SVG_W = 490;
+const SVG_H = 740;
+const PAD_L = 44;
+const PAD_R = 20;
+const PAD_T = 28;
+const PAD_B = 36;
 
 function project(lat: number, lon: number): { x: number; y: number } {
   const xNorm = (lon - LON_MIN) / (LON_MAX - LON_MIN);
   const yNorm = (LAT_MAX - lat) / (LAT_MAX - LAT_MIN);
   return {
-    x: PAD_X + xNorm * (SVG_W - PAD_X * 2),
-    y: PAD_Y + yNorm * (SVG_H - PAD_Y * 2),
+    x: PAD_L + xNorm * (SVG_W - PAD_L - PAD_R),
+    y: PAD_T + yNorm * (SVG_H - PAD_T - PAD_B),
   };
 }
 
-function getZoneLiveState(
-  zone: TideZone,
-  heightFt: number | null,
-  slope: number
-): { color: string; label: string; passable: boolean } {
-  if (heightFt === null) {
-    return { color: '#64748b', label: 'Loading', passable: false };
-  }
-  if (heightFt > zone.thresholdFt) {
+function statusToVisual(status: 'SAFE' | 'TIGHT' | 'IMPASSABLE'): {
+  color: string;
+  label: string;
+  passable: boolean;
+} {
+  if (status === 'IMPASSABLE') {
     return { color: '#ef4444', label: 'Impassable', passable: false };
   }
-  if (zone.requiresRecedingEntry && slope > 0.05) {
-    return { color: '#f59e0b', label: 'Passable (Rising)', passable: true };
+  if (status === 'TIGHT') {
+    return { color: '#f59e0b', label: 'Tight Margin', passable: true };
   }
-  return {
-    color: '#10b981',
-    label: zone.requiresRecedingEntry ? 'Passable (Receding)' : 'Passable',
-    passable: true,
-  };
+  return { color: '#10b981', label: 'Safe Crossing', passable: true };
+}
+
+function resolveDateWithOffset(baseDateStr: string, minutesFromMidnight: number): string {
+  const dayOffset = Math.floor(minutesFromMidnight / 1440);
+  const effectiveDate = dayOffset === 0 ? baseDateStr : addDaysYMD(baseDateStr, dayOffset);
+  return formatShortDate(effectiveDate);
+}
+
+function compactClock(mins: number): string {
+  return formatMinutesAsTime(mins)
+    .replace(' AM', 'a')
+    .replace(' PM', 'p');
+}
+
+interface WaypointScheduleMeta {
+  isDayBreakCamp: boolean;
+  nightNumbers: number[];
+  scheduleLabel: string | null;
+}
+
+interface PlannedSegmentEntry {
+  dayNumber: number;
+  dateStr: string;
+  crossing: PlannedZoneCrossing;
 }
 
 export const CoastalMap: React.FC<CoastalMapProps> = ({
   direction,
+  itinerary,
+  dayPlans,
   activeFromId,
   activeToId,
   currentHeightFt,
   currentSlopeFtPerHr,
   selectedMinutes,
+  selectedDateStr,
 }) => {
+  const uid = useId().replace(/:/g, '');
+  const oceanGradId = `${uid}-ocean`;
+  const landGradId = `${uid}-land`;
+
   const [selectedItem, setSelectedItem] = useState<
     { kind: 'zone'; zone: TideZone } | { kind: 'waypoint'; wp: Waypoint } | null
   >({ kind: 'zone', zone: TIDE_ZONES[1] });
@@ -81,6 +125,116 @@ export const CoastalMap: React.FC<CoastalMapProps> = ({
       })),
     []
   );
+
+  // Collect each zone's planned crossing segment(s) from the actual day(s) that hike it,
+  // so selecting a different day tab never changes colors on other days' sections.
+  const plannedByZoneId = useMemo(() => {
+    const byZone: Record<'zone-1' | 'zone-2' | 'zone-3', PlannedSegmentEntry[]> = {
+      'zone-1': [],
+      'zone-2': [],
+      'zone-3': [],
+    };
+    for (const plan of dayPlans) {
+      for (const zc of plan.zones) {
+        byZone[zc.zone.id].push({
+          dayNumber: plan.dayNumber,
+          dateStr: plan.dateStr,
+          crossing: zc,
+        });
+      }
+    }
+    return byZone;
+  }, [dayPlans]);
+
+  const getZoneAggregateVisual = (zone: TideZone) => {
+    const entries = plannedByZoneId[zone.id];
+    if (!entries || entries.length === 0) {
+      return { color: '#64748b', label: 'Unscheduled', passable: true };
+    }
+    if (entries.some((e) => e.crossing.status === 'IMPASSABLE')) {
+      return statusToVisual('IMPASSABLE');
+    }
+    if (entries.some((e) => e.crossing.status === 'TIGHT')) {
+      return statusToVisual('TIGHT');
+    }
+    return statusToVisual('SAFE');
+  };
+
+  // Compute live arrival / departure date & time and day-break camp status for each waypoint
+  const waypointMetaById = useMemo(() => {
+    const map: Record<string, WaypointScheduleMeta> = {};
+    const nightMap: Record<string, number[]> = {};
+
+    for (let i = 0; i < itinerary.length - 1; i++) {
+      const campId = itinerary[i].toId;
+      if (!nightMap[campId]) nightMap[campId] = [];
+      nightMap[campId].push(i + 1);
+    }
+
+    const lastIdx = itinerary.length - 1;
+
+    for (const wp of WAYPOINTS) {
+      const nights = nightMap[wp.id] ?? [];
+      const isDayBreakCamp = nights.length > 0;
+      let scheduleLabel: string | null = null;
+
+      if (itinerary.length > 0 && dayPlans.length === itinerary.length) {
+        if (isDayBreakCamp) {
+          let arrIdx = itinerary.findIndex(
+            (d, idx) => idx < lastIdx && d.toId === wp.id && d.fromId !== wp.id
+          );
+          if (arrIdx === -1) {
+            arrIdx = itinerary.findIndex((d, idx) => idx < lastIdx && d.toId === wp.id);
+          }
+          let depIdx = -1;
+          for (let idx = itinerary.length - 1; idx >= 1; idx--) {
+            if (itinerary[idx].fromId === wp.id && itinerary[idx].toId !== wp.id) {
+              depIdx = idx;
+              break;
+            }
+          }
+          if (depIdx === -1) {
+            depIdx = itinerary.findIndex((d, idx) => idx >= 1 && d.fromId === wp.id);
+          }
+
+          const arrPlan = dayPlans[Math.max(0, arrIdx)];
+          const depPlan = dayPlans[Math.max(0, depIdx)];
+          const arrStr = `${resolveDateWithOffset(arrPlan.dateStr, arrPlan.endMinutes)} ${compactClock(arrPlan.endMinutes)}`;
+          const depStr = `${resolveDateWithOffset(depPlan.dateStr, depPlan.startMinutes)} ${compactClock(depPlan.startMinutes)}`;
+          scheduleLabel = `${arrStr} → ${depStr}`;
+        } else if (wp.id === itinerary[0].fromId) {
+          const p0 = dayPlans[0];
+          scheduleLabel = `${resolveDateWithOffset(p0.dateStr, p0.startMinutes)} · Dep ${compactClock(p0.startMinutes)}`;
+        } else if (wp.id === itinerary[lastIdx].toId) {
+          const pLast = dayPlans[lastIdx];
+          scheduleLabel = `${resolveDateWithOffset(pLast.dateStr, pLast.endMinutes)} · Arr ${compactClock(pLast.endMinutes)}`;
+        } else {
+          for (let idx = 0; idx < itinerary.length; idx++) {
+            const leg = itinerary[idx];
+            const a = WAYPOINT_BY_ID[leg.fromId];
+            const b = WAYPOINT_BY_ID[leg.toId];
+            if (!a || !b || a.id === b.id) continue;
+            const lo = Math.min(a.mileNtoS, b.mileNtoS);
+            const hi = Math.max(a.mileNtoS, b.mileNtoS);
+            if (wp.mileNtoS >= lo - 0.01 && wp.mileNtoS <= hi + 0.01) {
+              const elapsed = Math.round(travelMinutesBetweenMiles(a.mileNtoS, wp.mileNtoS));
+              const passMin = dayPlans[idx].startMinutes + elapsed;
+              scheduleLabel = `${resolveDateWithOffset(dayPlans[idx].dateStr, passMin)} · ${compactClock(passMin)}`;
+              break;
+            }
+          }
+        }
+      }
+
+      map[wp.id] = {
+        isDayBreakCamp,
+        nightNumbers: nights,
+        scheduleLabel,
+      };
+    }
+
+    return map;
+  }, [itinerary, dayPlans]);
 
   const trailPolyline = useMemo(
     () => projectedWaypoints.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '),
@@ -106,18 +260,18 @@ export const CoastalMap: React.FC<CoastalMapProps> = ({
       .join(' ');
   }, [projectedWaypoints, activeFromId, activeToId]);
 
-  // Interpolate zone polyline points along trail
-  const getZonePolyline = (zone: TideZone): string => {
+  // Interpolate any [mileLo, mileHi] range along the coastal trail
+  const getMileRangePolyline = (mileLo: number, mileHi: number): string => {
     const pts: Array<{ x: number; y: number }> = [];
     for (let i = 0; i < projectedWaypoints.length - 1; i++) {
       const a = projectedWaypoints[i];
       const b = projectedWaypoints[i + 1];
       const segMin = a.mileNtoS;
       const segMax = b.mileNtoS;
-      if (segMax < zone.mileStartNtoS || segMin > zone.mileEndNtoS) continue;
+      if (segMax < mileLo || segMin > mileHi) continue;
 
-      const t0 = Math.max(0, (zone.mileStartNtoS - segMin) / (segMax - segMin));
-      const t1 = Math.min(1, (zone.mileEndNtoS - segMin) / (segMax - segMin));
+      const t0 = Math.max(0, (mileLo - segMin) / (segMax - segMin));
+      const t1 = Math.min(1, (mileHi - segMin) / (segMax - segMin));
       pts.push({
         x: a.x + (b.x - a.x) * t0,
         y: a.y + (b.y - a.y) * t0,
@@ -163,8 +317,11 @@ export const CoastalMap: React.FC<CoastalMapProps> = ({
           <Compass size={17} color="#38bdf8" />
           Coastal Tide Map (24.6 mi)
         </h2>
-        <span className="badge badge-ocean mono">
-          {formatMinutesAsTime(selectedMinutes)} ·{' '}
+        <span
+          className="badge badge-ocean mono"
+          title="Inspected tide on currently selected day tab"
+        >
+          {formatShortDate(selectedDateStr)} {compactClock(selectedMinutes)} ·{' '}
           {currentHeightFt !== null ? `${currentHeightFt.toFixed(1)} ft` : '—'} · {tideTrend}
         </span>
       </div>
@@ -181,11 +338,11 @@ export const CoastalMap: React.FC<CoastalMapProps> = ({
       >
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
           <span style={{ width: 10, height: 4, background: '#10b981', borderRadius: 2 }} />
-          Passable &amp; Receding
+          Safe Crossing
         </span>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
           <span style={{ width: 10, height: 4, background: '#f59e0b', borderRadius: 2 }} />
-          Passable (Rising)
+          Tight Margin
         </span>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
           <span style={{ width: 10, height: 4, background: '#ef4444', borderRadius: 2 }} />
@@ -194,6 +351,10 @@ export const CoastalMap: React.FC<CoastalMapProps> = ({
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
           <span style={{ width: 10, height: 4, background: '#38bdf8', borderRadius: 2 }} />
           Selected Day Leg
+        </span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <Tent size={12} color="#fbbf24" />
+          Day-Break Camp
         </span>
       </div>
 
@@ -212,21 +373,21 @@ export const CoastalMap: React.FC<CoastalMapProps> = ({
           style={{ width: '100%', height: 'auto', display: 'block' }}
         >
           <defs>
-            <linearGradient id="oceanGrad" x1="0" y1="0" x2="1" y2="0">
+            <linearGradient id={oceanGradId} x1="0" y1="0" x2="1" y2="0">
               <stop offset="0%" stopColor="#071524" />
               <stop offset="100%" stopColor="#0c263b" />
             </linearGradient>
-            <linearGradient id="landGrad" x1="0" y1="0" x2="1" y2="0">
+            <linearGradient id={landGradId} x1="0" y1="0" x2="1" y2="0">
               <stop offset="0%" stopColor="#142420" />
               <stop offset="100%" stopColor="#1a2c24" />
             </linearGradient>
           </defs>
 
           {/* Ocean */}
-          <rect x={0} y={0} width={SVG_W} height={SVG_H} fill="url(#oceanGrad)" />
+          <rect x={0} y={0} width={SVG_W} height={SVG_H} fill={`url(#${oceanGradId})`} />
 
           {/* Subtle bathymetry waves */}
-          {[0.18, 0.34, 0.52].map((f, idx) => (
+          {[0.14, 0.28, 0.42].map((f, idx) => (
             <path
               key={idx}
               d={`M ${SVG_W * f - 40} 0 Q ${SVG_W * f - 20} ${SVG_H * 0.35}, ${SVG_W * f + 20} ${SVG_H * 0.65} T ${SVG_W * f + 50} ${SVG_H}`}
@@ -238,17 +399,17 @@ export const CoastalMap: React.FC<CoastalMapProps> = ({
           ))}
 
           {/* Landmass */}
-          <polygon points={landPolygon} fill="url(#landGrad)" />
+          <polygon points={landPolygon} fill={`url(#${landGradId})`} />
 
           {/* King Range topographic contour hints */}
           <path
-            d={`M 230 30 Q 255 180, 290 310 T 365 570`}
+            d={`M 260 30 Q 300 210, 350 380 T 450 700`}
             fill="none"
             stroke="rgba(45, 212, 191, 0.08)"
             strokeWidth={1.5}
           />
           <path
-            d={`M 270 10 Q 300 160, 330 290 T 390 540`}
+            d={`M 320 10 Q 360 190, 405 350 T 478 650`}
             fill="none"
             stroke="rgba(45, 212, 191, 0.06)"
             strokeWidth={1.2}
@@ -256,8 +417,8 @@ export const CoastalMap: React.FC<CoastalMapProps> = ({
 
           {/* Labels for Ocean & King Range */}
           <text
-            x={26}
-            y={565}
+            x={24}
+            y={SVG_H - 28}
             fill="rgba(56, 189, 248, 0.35)"
             fontSize={11}
             fontWeight={600}
@@ -266,7 +427,7 @@ export const CoastalMap: React.FC<CoastalMapProps> = ({
             PACIFIC OCEAN
           </text>
           <text
-            x={245}
+            x={305}
             y={82}
             fill="rgba(45, 212, 191, 0.32)"
             fontSize={10}
@@ -277,17 +438,17 @@ export const CoastalMap: React.FC<CoastalMapProps> = ({
           </text>
 
           {/* Direction indicator */}
-          <g transform="translate(26, 26)">
+          <g transform="translate(18, 18)">
             <rect
               x={0}
               y={0}
               width={118}
-              height={26}
+              height={25}
               rx={6}
               fill="rgba(11, 18, 24, 0.85)"
               stroke="rgba(56, 189, 248, 0.35)"
             />
-            <text x={10} y={17} fill="#38bdf8" fontSize={11} fontWeight={600}>
+            <text x={10} y={16.5} fill="#38bdf8" fontSize={11} fontWeight={600}>
               {direction === 'N_TO_S' ? '↓ Hiking N → S' : '↑ Hiking S → N'}
             </text>
           </g>
@@ -314,42 +475,73 @@ export const CoastalMap: React.FC<CoastalMapProps> = ({
             />
           )}
 
-          {/* 3 Impassable Tide Zones */}
+          {/* Impassable Tide Zone Segments (each colored by the actual day & start time that hikes it) */}
           {TIDE_ZONES.map((zone) => {
-            const st = getZoneLiveState(zone, currentHeightFt, currentSlopeFtPerHr);
-            const pts = getZonePolyline(zone);
+            const entries = plannedByZoneId[zone.id];
             const isSel = selectedItem?.kind === 'zone' && selectedItem.zone.id === zone.id;
+
+            if (!entries || entries.length === 0) {
+              const pts = getMileRangePolyline(zone.mileStartNtoS, zone.mileEndNtoS);
+              return (
+                <g
+                  key={zone.id}
+                  style={{ cursor: 'pointer' }}
+                  onClick={() => setSelectedItem({ kind: 'zone', zone })}
+                >
+                  <polyline
+                    points={pts}
+                    fill="none"
+                    stroke="#64748b"
+                    strokeWidth={isSel ? 9 : 6.5}
+                    strokeLinecap="round"
+                    opacity={0.9}
+                  />
+                </g>
+              );
+            }
+
             return (
               <g
                 key={zone.id}
                 style={{ cursor: 'pointer' }}
                 onClick={() => setSelectedItem({ kind: 'zone', zone })}
               >
-                <polyline
-                  points={pts}
-                  fill="none"
-                  stroke={st.color}
-                  strokeWidth={isSel ? 9 : 6.5}
-                  strokeLinecap="round"
-                  opacity={0.95}
-                />
-                {!st.passable && (
-                  <polyline
-                    points={pts}
-                    fill="none"
-                    stroke="#fff"
-                    strokeWidth={1.5}
-                    strokeDasharray="3 5"
-                    opacity={0.7}
-                  />
-                )}
+                {entries.map((entry, sIdx) => {
+                  const seg = entry.crossing.segment;
+                  const lo = Math.min(seg.entryMile, seg.exitMile);
+                  const hi = Math.max(seg.entryMile, seg.exitMile);
+                  const pts = getMileRangePolyline(lo, hi);
+                  const vis = statusToVisual(entry.crossing.status);
+                  return (
+                    <g key={`${zone.id}-${sIdx}`}>
+                      <polyline
+                        points={pts}
+                        fill="none"
+                        stroke={vis.color}
+                        strokeWidth={isSel ? 9 : 6.5}
+                        strokeLinecap="round"
+                        opacity={0.95}
+                      />
+                      {!vis.passable && (
+                        <polyline
+                          points={pts}
+                          fill="none"
+                          stroke="#fff"
+                          strokeWidth={1.5}
+                          strokeDasharray="3 5"
+                          opacity={0.7}
+                        />
+                      )}
+                    </g>
+                  );
+                })}
               </g>
             );
           })}
 
           {/* Zone Callout Badges */}
           {zoneMidpoints.map(({ zone, x, y }) => {
-            const st = getZoneLiveState(zone, currentHeightFt, currentSlopeFtPerHr);
+            const st = getZoneAggregateVisual(zone);
             const isSel = selectedItem?.kind === 'zone' && selectedItem.zone.id === zone.id;
             return (
               <g
@@ -383,20 +575,25 @@ export const CoastalMap: React.FC<CoastalMapProps> = ({
             );
           })}
 
-          {/* Waypoint Markers & Labels */}
+          {/* Waypoint Markers, Day-Break Tents & Live Date/Time Labels */}
           {projectedWaypoints.map((wp) => {
+            const meta = waypointMetaById[wp.id];
+            const isDayBreak = meta?.isDayBreakCamp ?? false;
             const isEndpoint = wp.type === 'trailhead';
             const isActiveEnd = wp.id === activeFromId || wp.id === activeToId;
             const isSel = selectedItem?.kind === 'waypoint' && selectedItem.wp.id === wp.id;
+
             const showLabel =
               isEndpoint ||
               isActiveEnd ||
+              isDayBreak ||
               [
                 'punta-gorda',
                 'sea-lion-gulch',
                 'cooskie-creek',
                 'randall-creek',
                 'spanish-flat',
+                'kinsey-creek',
                 'big-flat',
                 'miller-flat',
                 'shipman-creek',
@@ -404,48 +601,105 @@ export const CoastalMap: React.FC<CoastalMapProps> = ({
                 'gitchell-creek',
               ].includes(wp.id);
 
+            const labelX = wp.x + (isDayBreak ? 13 : 10);
+
             return (
               <g
                 key={wp.id}
                 style={{ cursor: 'pointer' }}
                 onClick={() => setSelectedItem({ kind: 'waypoint', wp })}
               >
-                <circle
-                  cx={wp.x}
-                  cy={wp.y}
-                  r={isEndpoint ? 6 : isActiveEnd ? 5.5 : 3.8}
-                  fill={
-                    isEndpoint
-                      ? '#38bdf8'
-                      : isActiveEnd
-                        ? '#2dd4bf'
-                        : wp.hasCamp
-                          ? '#e2e8f0'
-                          : '#94a3b8'
-                  }
-                  stroke="#0b1218"
-                  strokeWidth={1.8}
-                />
+                {isDayBreak ? (
+                  /* Day-Break Tent Icon Marker */
+                  <g transform={`translate(${wp.x.toFixed(1)}, ${wp.y.toFixed(1)})`}>
+                    <circle
+                      cx={0}
+                      cy={0}
+                      r={9.5}
+                      fill="#0b1218"
+                      stroke={isActiveEnd ? '#38bdf8' : '#fbbf24'}
+                      strokeWidth={isActiveEnd ? 2 : 1.5}
+                    />
+                    <path d="M -5.8 4.2 L 0 -5.2 L 5.8 4.2 Z" fill="#fbbf24" />
+                    <path d="M -2.1 4.2 L 0 0.2 L 2.1 4.2 Z" fill="#0b1218" />
+                    <path
+                      d="M -1.3 -6.6 L 0 -4.8 L 1.3 -6.6"
+                      fill="none"
+                      stroke="#fbbf24"
+                      strokeWidth={1.1}
+                      strokeLinecap="round"
+                    />
+                  </g>
+                ) : (
+                  <circle
+                    cx={wp.x}
+                    cy={wp.y}
+                    r={isEndpoint ? 6 : isActiveEnd ? 5.5 : 3.8}
+                    fill={
+                      isEndpoint
+                        ? '#38bdf8'
+                        : isActiveEnd
+                          ? '#2dd4bf'
+                          : wp.hasCamp
+                            ? '#e2e8f0'
+                            : '#94a3b8'
+                    }
+                    stroke="#0b1218"
+                    strokeWidth={1.8}
+                  />
+                )}
+
                 {isSel && (
                   <circle
                     cx={wp.x}
                     cy={wp.y}
-                    r={9}
+                    r={isDayBreak ? 12.5 : 9}
                     fill="none"
                     stroke="#38bdf8"
                     strokeWidth={1.5}
                   />
                 )}
+
                 {showLabel && (
-                  <text
-                    x={wp.x + 9}
-                    y={wp.y + 3.5}
-                    fill={isEndpoint || isActiveEnd ? '#eef4f8' : '#9fb3c4'}
-                    fontSize={isEndpoint ? 10.5 : 9.2}
-                    fontWeight={isEndpoint || isActiveEnd ? 700 : 500}
-                  >
-                    {wp.name.replace(' (Shelter Cove)', '')}
-                  </text>
+                  <g>
+                    <text
+                      x={labelX}
+                      y={wp.y - (meta?.scheduleLabel ? 1.5 : -3.5)}
+                      fill={
+                        isDayBreak
+                          ? '#fde68a'
+                          : isEndpoint || isActiveEnd
+                            ? '#eef4f8'
+                            : '#c2d3e0'
+                      }
+                      fontSize={isEndpoint ? 10.5 : 9.4}
+                      fontWeight={isEndpoint || isActiveEnd || isDayBreak ? 700 : 600}
+                    >
+                      {wp.name.replace(' (Shelter Cove)', '')}
+                      {isDayBreak && meta.nightNumbers.length > 0
+                        ? ` (N${meta.nightNumbers.join(',')})`
+                        : ''}
+                    </text>
+
+                    {meta?.scheduleLabel && (
+                      <text
+                        x={labelX}
+                        y={wp.y + 9.5}
+                        fill={
+                          isDayBreak
+                            ? '#fbbf24'
+                            : isActiveEnd
+                              ? '#38bdf8'
+                              : '#7fa0b8'
+                        }
+                        fontSize={8.1}
+                        fontWeight={500}
+                        fontFamily="JetBrains Mono, monospace"
+                      >
+                        {meta.scheduleLabel}
+                      </text>
+                    )}
+                  </g>
                 )}
               </g>
             );
@@ -467,7 +721,8 @@ export const CoastalMap: React.FC<CoastalMapProps> = ({
           {selectedItem.kind === 'zone' ? (
             (() => {
               const z = selectedItem.zone;
-              const st = getZoneLiveState(z, currentHeightFt, currentSlopeFtPerHr);
+              const st = getZoneAggregateVisual(z);
+              const entries = plannedByZoneId[z.id];
               const m1 = getDirectionalMile(z.mileStartNtoS, direction);
               const m2 = getDirectionalMile(z.mileEndNtoS, direction);
               const loMile = Math.min(m1, m2);
@@ -490,7 +745,7 @@ export const CoastalMap: React.FC<CoastalMapProps> = ({
                       className={`badge ${
                         !st.passable
                           ? 'badge-danger'
-                          : z.requiresRecedingEntry && currentSlopeFtPerHr > 0.05
+                          : st.label === 'Tight Margin'
                             ? 'badge-tight'
                             : 'badge-safe'
                       }`}
@@ -499,10 +754,40 @@ export const CoastalMap: React.FC<CoastalMapProps> = ({
                       {st.label}
                     </span>
                   </div>
-                  <div className="mono" style={{ fontSize: '0.75rem', color: 'var(--accent-ocean)', marginBottom: 4 }}>
-                    Mile {loMile}–{hiMile} ({direction === 'N_TO_S' ? 'N→S' : 'S→N'}) · Threshold &lt;{' '}
-                    {z.thresholdFt.toFixed(1)} ft · ~{z.crossingHours} hr @ 1 mph
+                  <div
+                    className="mono"
+                    style={{ fontSize: '0.75rem', color: 'var(--accent-ocean)', marginBottom: 4 }}
+                  >
+                    Mile {loMile}–{hiMile} ({direction === 'N_TO_S' ? 'N→S' : 'S→N'}) · Threshold
+                    &lt; {z.thresholdFt.toFixed(1)} ft ·{' '}
+                    {z.crossingHours < 1
+                      ? `~${Math.round(z.crossingHours * 60)}m`
+                      : `~${z.crossingHours} hr`}{' '}
+                    @ 1 mph
                   </div>
+                  {entries.length > 0 && (
+                    <div
+                      className="mono"
+                      style={{
+                        fontSize: '0.73rem',
+                        color: 'var(--text-primary)',
+                        marginBottom: 5,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 2,
+                      }}
+                    >
+                      {entries.map((e, i) => (
+                        <div key={i}>
+                          Day {e.dayNumber} ({formatShortDate(e.dateStr)}):{' '}
+                          {e.crossing.plannedEntryLabel} → {e.crossing.plannedExitLabel}
+                          {e.crossing.maxHeightFt !== null
+                            ? ` · max ${e.crossing.maxHeightFt.toFixed(1)} ft (${e.crossing.status})`
+                            : ''}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.79rem' }}>
                     {z.blmNote}
                   </p>
@@ -513,6 +798,7 @@ export const CoastalMap: React.FC<CoastalMapProps> = ({
             (() => {
               const wp = selectedItem.wp;
               const dirMile = getDirectionalMile(wp.mileNtoS, direction);
+              const meta = waypointMetaById[wp.id];
               return (
                 <>
                   <div
@@ -529,7 +815,39 @@ export const CoastalMap: React.FC<CoastalMapProps> = ({
                       Mile {dirMile} ({direction === 'N_TO_S' ? 'N→S' : 'S→N'})
                     </span>
                   </div>
-                  <div style={{ display: 'flex', gap: 10, marginBottom: 4, fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                  {meta?.scheduleLabel && (
+                    <div
+                      className="mono"
+                      style={{
+                        fontSize: '0.75rem',
+                        color: meta.isDayBreakCamp ? '#fbbf24' : 'var(--text-primary)',
+                        marginBottom: 4,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 5,
+                      }}
+                    >
+                      {meta.isDayBreakCamp ? (
+                        <Tent size={13} color="#fbbf24" />
+                      ) : (
+                        <Clock size={13} color="#38bdf8" />
+                      )}
+                      <span>
+                        {meta.isDayBreakCamp
+                          ? `Night ${meta.nightNumbers.join(', ')} Camp: ${meta.scheduleLabel}`
+                          : `Planned ETA: ${meta.scheduleLabel}`}
+                      </span>
+                    </div>
+                  )}
+                  <div
+                    style={{
+                      display: 'flex',
+                      gap: 10,
+                      marginBottom: 4,
+                      fontSize: '0.75rem',
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                       <Droplets size={13} color={wp.hasWater ? '#38bdf8' : '#64748b'} />
                       {wp.hasWater ? 'Creek/Spring Water' : 'No Water'}
@@ -540,7 +858,15 @@ export const CoastalMap: React.FC<CoastalMapProps> = ({
                     </span>
                   </div>
                   {wp.note && (
-                    <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.79rem', display: 'flex', gap: 5 }}>
+                    <p
+                      style={{
+                        margin: 0,
+                        color: 'var(--text-secondary)',
+                        fontSize: '0.79rem',
+                        display: 'flex',
+                        gap: 5,
+                      }}
+                    >
                       <Info size={13} style={{ flexShrink: 0, marginTop: 2 }} />
                       <span>{wp.note}</span>
                     </p>

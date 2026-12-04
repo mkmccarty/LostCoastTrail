@@ -1,5 +1,9 @@
 import React, { useId, useRef, useState } from 'react';
-import { ItineraryDayTemplate } from '../data/trailData';
+import {
+  Direction,
+  ItineraryDayTemplate,
+  getDayEndStepOptions,
+} from '../data/trailData';
 import { DayTideData } from '../utils/tideService';
 import { DayHikePlan } from '../utils/hikeTiming';
 import { addDaysYMD, formatShortDate } from '../utils/permitUtils';
@@ -16,11 +20,13 @@ import {
 
 interface TripTideOverviewProps {
   startDateStr: string;
+  direction: Direction;
   itinerary: ItineraryDayTemplate[];
   dayPlans: DayHikePlan[];
   tidesByDate: Record<string, DayTideData>;
   selectedDayIdx: number;
   onSelectDay: (dayIdx: number) => void;
+  onSlideDayEnd: (boundaryDayIdx: number, newEndWaypointId: string) => void;
   onChangeDayStart: (dayIdx: number, startMinutes: number) => void;
   onResetDayStart: (dayIdx: number) => void;
   onResetAllDayStarts: () => void;
@@ -52,11 +58,13 @@ function compactTime(mins: number): string {
 
 export const TripTideOverview: React.FC<TripTideOverviewProps> = ({
   startDateStr,
+  direction,
   itinerary,
   dayPlans,
   tidesByDate,
   selectedDayIdx,
   onSelectDay,
+  onSlideDayEnd,
   onChangeDayStart,
   onResetDayStart,
   onResetAllDayStarts,
@@ -747,6 +755,7 @@ export const TripTideOverview: React.FC<TripTideOverviewProps> = ({
           const activeDay = itinerary[selectedDayIdx] ?? itinerary[0];
           const activePlan = dayPlans[selectedDayIdx] ?? dayPlans[0];
           if (!activeDay || !activePlan) return null;
+          const stepOptions = getDayEndStepOptions(itinerary, selectedDayIdx, direction);
           return (
             <div
               role="tabpanel"
@@ -759,6 +768,8 @@ export const TripTideOverview: React.FC<TripTideOverviewProps> = ({
                 dayNumber={activeDay.dayNumber}
                 fromId={activeDay.fromId}
                 toId={activeDay.toId}
+                stepOptions={stepOptions}
+                onSlideDayEnd={onSlideDayEnd}
                 dayData={tidesByDate[activePlan.dateStr]}
                 dayPlan={activePlan}
                 onChangeDayStart={(mins) => onChangeDayStart(selectedDayIdx, mins)}

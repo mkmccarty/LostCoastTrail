@@ -6,6 +6,7 @@ import {
   getItinerary,
   getZoneLegSegment,
   ItineraryDayTemplate,
+  slideItineraryDayEnd,
   splitItineraryAtCamp,
 } from './data/trailData';
 import { addDaysYMD, formatYMD } from './utils/permitUtils';
@@ -70,10 +71,10 @@ export function App() {
     setCustomItinerary(null);
   }, [tripDays, direction]);
 
-  // Reset manual start-time overrides when trip parameters or itinerary splits change
+  // Reset manual start-time overrides when base trip parameters change
   useEffect(() => {
     setDayStartOverrides({});
-  }, [startDateStr, tripDays, direction, customItinerary]);
+  }, [startDateStr, tripDays, direction]);
 
   const itinerary = useMemo(
     () => customItinerary ?? getItinerary(tripDays, direction),
@@ -148,7 +149,20 @@ export function App() {
   ) => {
     const next = splitItineraryAtCamp(itinerary, dayIdx, campWaypointId, zoneId, direction);
     setCustomItinerary(next);
+    setDayStartOverrides({});
     setSelectedDayIdx(Math.min(dayIdx + 1, next.length - 1));
+  };
+
+  const handleSlideDayEnd = (boundaryDayIdx: number, newEndWaypointId: string) => {
+    const next = slideItineraryDayEnd(itinerary, boundaryDayIdx, newEndWaypointId, direction);
+    setCustomItinerary(next);
+    // Clear manual start-time overrides only on the two affected legs so they re-optimize
+    setDayStartOverrides((prev) => {
+      const copy = { ...prev };
+      delete copy[boundaryDayIdx];
+      delete copy[boundaryDayIdx + 1];
+      return copy;
+    });
   };
 
   const activeDayIdx = Math.min(selectedDayIdx, effectiveDays - 1);
@@ -386,6 +400,8 @@ export function App() {
         {/* Left: Interactive Coastal Map */}
         <CoastalMap
           direction={direction}
+          itinerary={itinerary}
+          dayPlans={dayPlans}
           activeFromId={activeDay.fromId}
           activeToId={activeDay.toId}
           currentHeightFt={currentTideSample.heightFt}
@@ -398,11 +414,13 @@ export function App() {
         <div className="right-col">
           <TripTideOverview
             startDateStr={startDateStr}
+            direction={direction}
             itinerary={itinerary}
             dayPlans={dayPlans}
             tidesByDate={tideResult?.byDate ?? {}}
             selectedDayIdx={activeDayIdx}
             onSelectDay={(idx) => handleSelectDay(idx)}
+            onSlideDayEnd={handleSlideDayEnd}
             onChangeDayStart={handleChangeDayStart}
             onResetDayStart={handleResetDayStart}
             onResetAllDayStarts={handleResetAllDayStarts}
@@ -418,10 +436,14 @@ export function App() {
             dayPlans={dayPlans}
             selectedDayIdx={activeDayIdx}
             onSelectDay={handleSelectDay}
+            onSlideDayEnd={handleSlideDayEnd}
             onChangeDayStart={handleChangeDayStart}
             onSplitDayAtCamp={handleSplitDayAtCamp}
             isCustomized={customItinerary !== null}
-            onResetItinerary={() => setCustomItinerary(null)}
+            onResetItinerary={() => {
+              setCustomItinerary(null);
+              setDayStartOverrides({});
+            }}
             tidesByDate={tideResult?.byDate ?? {}}
           />
 

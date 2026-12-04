@@ -713,3 +713,116 @@ export function splitItineraryForZone(
   const gateCampId = STAGING_CAMP_BEFORE_ZONE[direction][zoneId];
   return splitItineraryAtCamp(itinerary, dayIdx, gateCampId, zoneId, direction);
 }
+
+export interface DayEndStepOptions {
+  boundaryDayIdx: number;
+  isAdjustingStartOfFinalDay: boolean;
+  prevLocation: Waypoint | null;
+  nextLocation: Waypoint | null;
+}
+
+function describeLegNote(fromId: string, toId: string, direction: Direction): string {
+  const fromWp = WAYPOINT_BY_ID[fromId];
+  const toWp = WAYPOINT_BY_ID[toId];
+  const fromName = fromWp?.name.replace(' (Shelter Cove)', '') ?? fromId;
+  const toName = toWp?.name.replace(' (Shelter Cove)', '') ?? toId;
+
+  if (fromId === toId) {
+    return `Hold / rest day at ${toName}.`;
+  }
+
+  const miles = getWaypointDistanceMiles(fromId, toId);
+  const zones = getZonesCrossedOnLeg(fromId, toId, direction);
+  const isTerminus = toWp?.type === 'trailhead';
+
+  if (zones.length === 0) {
+    return `${miles} mi: tide-free coastal hike from ${fromName}, ${isTerminus ? 'finish at' : 'camp at'} ${toName}.`;
+  }
+
+  const segDescriptions = zones
+    .map((zId) => {
+      const seg = getZoneLegSegment(ZONE_BY_ID[zId], fromId, toId, direction);
+      if (!seg) return ZONE_BY_ID[zId].shortName;
+      return seg.isPartial
+        ? `${seg.displayLabel} (${seg.segmentMiles} mi, < ${seg.zone.thresholdFt.toFixed(1)} ft)`
+        : `Zone ${seg.zone.number} (${seg.zone.name}, < ${seg.zone.thresholdFt.toFixed(1)} ft)`;
+    })
+    .join(' & ');
+
+  return `${miles} mi: cross ${segDescriptions}; ${isTerminus ? 'exit at' : 'camp at'} ${toName}.`;
+}
+
+/**
+ * Returns the previous and next valid camp locations along the trail in hiking order
+ * for sliding `dayIdx`'s segment endpoint (or on the final day, sliding where the final leg begins).
+ */
+export function getDayEndStepOptions(
+  itinerary: ItineraryDayTemplate[],
+  dayIdx: number,
+  direction: Direction
+): DayEndStepOptions | null {
+  if (itinerary.length < 2) return null;
+
+  const isFinalDay = dayIdx === itinerary.length - 1;
+  const boundaryDayIdx = isFinalDay ? dayIdx - 1 : dayIdx;
+  const legA = itinerary[boundaryDayIdx];
+  const legB = itinerary[boundaryDayIdx + 1];
+  if (!legA || !legB) return null;
+
+  const ordered = direction === 'N_TO_S' ? WAYPOINTS : [...WAYPOINTS].reverse();
+  const startPos = ordered.findIndex((w) => w.id === legA.fromId);
+  const currEndPos = ordered.findIndex((w) => w.id === legA.toId);
+  const nextEndPos = ordered.findIndex((w) => w.id === legB.toId);
+
+  if (startPos === -1 || currEndPos === -1 || nextEndPos === -1) return null;
+
+  const validBetween = ordered
+    .map((w, pos) => ({ w, pos }))
+    .filter(({ w, pos }) => w.hasCamp && pos > startPos && pos < nextEndPos);
+
+  const prevCandidates = validBetween.filter(({ pos }) => pos < currEndPos);
+  const nextCandidates = validBetween.filter(({ pos }) => pos > currEndPos);
+
+  return {
+    boundaryDayIdx,
+    isAdjustingStartOfFinalDay: isFinalDay,
+    prevLocation:
+      prevCandidates.length > 0 ? prevCandidates[prevCandidates.length - 1].w : null,
+    nextLocation: nextCandidates.length > 0 ? nextCandidates[0].w : null,
+  };
+}
+
+/**
+ * Slides `boundaryDayIdx`'s `toId` (and `boundaryDayIdx + 1`'s `fromId`) to `newEndWaypointId`,
+ * recalculating crossed tide zones and leg notes for both adjacent days.
+ */
+export function slideItineraryDayEnd(
+  itinerary: ItineraryDayTemplate[],
+  boundaryDayIdx: number,
+  newEndWaypointId: string,
+  direction: Direction
+): ItineraryDayTemplate[] {
+  const legA = itinerary[boundaryDayIdx];
+  const legB = itinerary[boundaryDayIdx + 1];
+  if (!legA || !legB || !WAYPOINT_BY_ID[newEndWaypointId]) return itinerary;
+
+  const updatedA: ItineraryDayTemplate = {
+    ...legA,
+    toId: newEndWaypointId,
+    zonesCrossed: getZonesCrossedOnLeg(legA.fromId, newEndWaypointId, direction),
+    campNote: describeLegNote(legA.fromId, newEndWaypointId, direction),
+  };
+
+  const updatedB: ItineraryDayTemplate = {
+    ...legB,
+    fromId: newEndWaypointId,
+    zonesCrossed: getZonesCrossedOnLeg(newEndWaypointId, legB.toId, direction),
+    campNote: describeLegNote(newEndWaypointId, legB.toId, direction),
+  };
+
+  return itinerary.map((d, idx) => {
+    if (idx === boundaryDayIdx) return updatedA;
+    if (idx === boundaryDayIdx + 1) return updatedB;
+    return d;
+  });
+}

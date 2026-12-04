@@ -4,6 +4,7 @@ import {
   ItineraryDayTemplate,
   WAYPOINT_BY_ID,
   ZONE_BY_ID,
+  getDayEndStepOptions,
   getSplitOptionsForZoneSegment,
   getWaypointDistanceMiles,
   getZoneLegSegment,
@@ -25,6 +26,8 @@ import {
   Tent,
   RotateCcw,
   Crosshair,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 
 interface ItineraryScheduleProps {
@@ -34,6 +37,7 @@ interface ItineraryScheduleProps {
   dayPlans: DayHikePlan[];
   selectedDayIdx: number;
   onSelectDay: (idx: number, jumpMinutes?: number) => void;
+  onSlideDayEnd: (boundaryDayIdx: number, newEndWaypointId: string) => void;
   onChangeDayStart: (dayIdx: number, startMinutes: number) => void;
   onSplitDayAtCamp: (
     dayIdx: number,
@@ -52,6 +56,7 @@ export const ItinerarySchedule: React.FC<ItineraryScheduleProps> = ({
   dayPlans,
   selectedDayIdx,
   onSelectDay,
+  onSlideDayEnd,
   onChangeDayStart,
   onSplitDayAtCamp,
   isCustomized,
@@ -121,7 +126,7 @@ export const ItinerarySchedule: React.FC<ItineraryScheduleProps> = ({
               onClick={onResetItinerary}
               title="Restore default itinerary for this trip length"
             >
-              <RotateCcw size={12} /> Reset Split
+              <RotateCcw size={12} /> Reset Itinerary
             </button>
           )}
           <span
@@ -187,11 +192,140 @@ export const ItinerarySchedule: React.FC<ItineraryScheduleProps> = ({
                     >
                       DAY {day.dayNumber}
                     </span>
-                    <strong style={{ fontSize: '0.9rem' }}>
-                      {fromWp?.name.replace(' (Shelter Cove)', '')}{' '}
-                      <ArrowRight size={13} style={{ verticalAlign: 'middle', opacity: 0.7 }} />{' '}
-                      {toWp?.name.replace(' (Shelter Cove)', '')}
-                    </strong>
+                    {(() => {
+                      const stepOpts = getDayEndStepOptions(itinerary, idx, direction);
+                      const fromLabel = fromWp?.name.replace(' (Shelter Cove)', '') ?? day.fromId;
+                      const toLabel = toWp?.name.replace(' (Shelter Cove)', '') ?? day.toId;
+                      if (stepOpts && !stepOpts.isAdjustingStartOfFinalDay) {
+                        return (
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 6,
+                              flexWrap: 'wrap',
+                            }}
+                          >
+                            <strong style={{ fontSize: '0.9rem' }}>{fromLabel}</strong>
+                            <ArrowRight size={13} style={{ opacity: 0.7 }} />
+                            <span
+                              className="endpoint-stepper"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <button
+                                type="button"
+                                className="endpoint-stepper-btn"
+                                disabled={!stepOpts.prevLocation}
+                                title={
+                                  stepOpts.prevLocation
+                                    ? `Slide Day ${day.dayNumber} end back to ${stepOpts.prevLocation.name}`
+                                    : 'Already at first camp after today’s start'
+                                }
+                                onClick={() => {
+                                  if (stepOpts.prevLocation) {
+                                    onSlideDayEnd(
+                                      stepOpts.boundaryDayIdx,
+                                      stepOpts.prevLocation.id
+                                    );
+                                  }
+                                }}
+                              >
+                                <ChevronLeft size={13} />
+                              </button>
+                              <span className="endpoint-stepper-label">{toLabel}</span>
+                              <button
+                                type="button"
+                                className="endpoint-stepper-btn"
+                                disabled={!stepOpts.nextLocation}
+                                title={
+                                  stepOpts.nextLocation
+                                    ? `Slide Day ${day.dayNumber} end forward to ${stepOpts.nextLocation.name}`
+                                    : 'Blocked by next day’s camp — advance next day first'
+                                }
+                                onClick={() => {
+                                  if (stepOpts.nextLocation) {
+                                    onSlideDayEnd(
+                                      stepOpts.boundaryDayIdx,
+                                      stepOpts.nextLocation.id
+                                    );
+                                  }
+                                }}
+                              >
+                                <ChevronRight size={13} />
+                              </button>
+                            </span>
+                          </span>
+                        );
+                      }
+                      if (stepOpts && stepOpts.isAdjustingStartOfFinalDay) {
+                        return (
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 6,
+                              flexWrap: 'wrap',
+                            }}
+                          >
+                            <span
+                              className="endpoint-stepper"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <button
+                                type="button"
+                                className="endpoint-stepper-btn"
+                                disabled={!stepOpts.prevLocation}
+                                title={
+                                  stepOpts.prevLocation
+                                    ? `Slide final day start back to ${stepOpts.prevLocation.name}`
+                                    : 'No earlier camp available after previous day start'
+                                }
+                                onClick={() => {
+                                  if (stepOpts.prevLocation) {
+                                    onSlideDayEnd(
+                                      stepOpts.boundaryDayIdx,
+                                      stepOpts.prevLocation.id
+                                    );
+                                  }
+                                }}
+                              >
+                                <ChevronLeft size={13} />
+                              </button>
+                              <span className="endpoint-stepper-label">{fromLabel}</span>
+                              <button
+                                type="button"
+                                className="endpoint-stepper-btn"
+                                disabled={!stepOpts.nextLocation}
+                                title={
+                                  stepOpts.nextLocation
+                                    ? `Slide final day start forward to ${stepOpts.nextLocation.name}`
+                                    : 'No further camp before trailhead terminus'
+                                }
+                                onClick={() => {
+                                  if (stepOpts.nextLocation) {
+                                    onSlideDayEnd(
+                                      stepOpts.boundaryDayIdx,
+                                      stepOpts.nextLocation.id
+                                    );
+                                  }
+                                }}
+                              >
+                                <ChevronRight size={13} />
+                              </button>
+                            </span>
+                            <ArrowRight size={13} style={{ opacity: 0.7 }} />
+                            <strong style={{ fontSize: '0.9rem' }}>{toLabel}</strong>
+                          </span>
+                        );
+                      }
+                      return (
+                        <strong style={{ fontSize: '0.9rem' }}>
+                          {fromLabel}{' '}
+                          <ArrowRight size={13} style={{ verticalAlign: 'middle', opacity: 0.7 }} />{' '}
+                          {toLabel}
+                        </strong>
+                      );
+                    })()}
                     {plan && (
                       <span
                         className="mono"

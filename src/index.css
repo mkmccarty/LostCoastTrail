@@ -63,7 +63,7 @@ a:hover {
 }
 
 .app-shell {
-  max-width: 1440px;
+  max-width: 1500px;
   margin: 0 auto;
   padding: 16px 20px 40px;
 }
@@ -152,9 +152,60 @@ a:hover {
   font-family: inherit;
 }
 
-.btn:hover {
+.btn:hover:not(:disabled) {
   background: var(--bg-hover);
   border-color: var(--border-bright);
+}
+
+.btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.endpoint-stepper {
+  display: inline-flex;
+  align-items: center;
+  background: var(--bg-app);
+  border: 1px solid var(--border-bright);
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+.endpoint-stepper-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  background: transparent;
+  color: var(--accent-ocean);
+  border: none;
+  padding: 3px 6px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+  font-family: inherit;
+}
+
+.endpoint-stepper-btn:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.18);
+  color: #eef4f8;
+}
+
+.endpoint-stepper-btn:disabled {
+  color: var(--text-muted);
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.endpoint-stepper-label {
+  padding: 2px 8px;
+  font-size: 0.83rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  white-space: nowrap;
 }
 
 .btn-icon {
@@ -219,9 +270,15 @@ a:hover {
 /* Main Grid */
 .main-grid {
   display: grid;
-  grid-template-columns: 420px 1fr;
+  grid-template-columns: 480px 1fr;
   gap: 18px;
   align-items: start;
+}
+
+@media (max-width: 1280px) {
+  .main-grid {
+    grid-template-columns: 440px 1fr;
+  }
 }
 
 @media (max-width: 1120px) {

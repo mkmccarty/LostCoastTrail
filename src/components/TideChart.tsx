@@ -1,17 +1,31 @@
 import React, { useId, useRef } from 'react';
 import { DayTideData } from '../utils/tideService';
 import { DayHikePlan } from '../utils/hikeTiming';
-import { WAYPOINT_BY_ID, getWaypointDistanceMiles } from '../data/trailData';
+import {
+  DayEndStepOptions,
+  WAYPOINT_BY_ID,
+  getWaypointDistanceMiles,
+} from '../data/trailData';
 import { formatDisplayDate } from '../utils/permitUtils';
 import { formatMinutesAsTime, getDaylightForDate } from '../utils/solarUtils';
 import { getMoonPhase } from '../utils/moonUtils';
-import { Sun, Moon, Footprints, RotateCcw, ArrowRight } from 'lucide-react';
+import {
+  Sun,
+  Moon,
+  Footprints,
+  RotateCcw,
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+} from 'lucide-react';
 
 interface TideChartProps {
   dateStr: string;
   dayNumber: number;
   fromId: string;
   toId: string;
+  stepOptions: DayEndStepOptions | null;
+  onSlideDayEnd: (boundaryDayIdx: number, newEndWaypointId: string) => void;
   dayData: DayTideData | undefined;
   dayPlan: DayHikePlan;
   onChangeDayStart: (mins: number) => void;
@@ -46,6 +60,8 @@ export const TideChart: React.FC<TideChartProps> = ({
   dayNumber,
   fromId,
   toId,
+  stepOptions,
+  onSlideDayEnd,
   dayData,
   dayPlan,
   onChangeDayStart,
@@ -137,10 +153,125 @@ export const TideChart: React.FC<TideChartProps> = ({
             {fromWp && toWp && (
               <>
                 <span style={{ color: 'var(--text-muted)' }}>·</span>
-                <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', fontWeight: 500 }}>
-                  {fromWp.name.replace(' (Shelter Cove)', '')}{' '}
-                  <ArrowRight size={12} style={{ verticalAlign: 'middle', opacity: 0.7 }} />{' '}
-                  {toWp.name.replace(' (Shelter Cove)', '')} ({legMiles} mi)
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    flexWrap: 'wrap',
+                    fontSize: '0.84rem',
+                    color: 'var(--text-secondary)',
+                    fontWeight: 500,
+                  }}
+                >
+                  {stepOptions && stepOptions.isAdjustingStartOfFinalDay ? (
+                    <>
+                      <span className="endpoint-stepper">
+                        <button
+                          type="button"
+                          className="endpoint-stepper-btn"
+                          disabled={!stepOptions.prevLocation}
+                          title={
+                            stepOptions.prevLocation
+                              ? `Slide start camp back to ${stepOptions.prevLocation.name}`
+                              : 'No earlier camp available after previous day start'
+                          }
+                          onClick={() => {
+                            if (stepOptions.prevLocation) {
+                              onSlideDayEnd(
+                                stepOptions.boundaryDayIdx,
+                                stepOptions.prevLocation.id
+                              );
+                            }
+                          }}
+                        >
+                          <ChevronLeft size={13} />
+                        </button>
+                        <span className="endpoint-stepper-label">
+                          {fromWp.name.replace(' (Shelter Cove)', '')}
+                        </span>
+                        <button
+                          type="button"
+                          className="endpoint-stepper-btn"
+                          disabled={!stepOptions.nextLocation}
+                          title={
+                            stepOptions.nextLocation
+                              ? `Slide start camp forward to ${stepOptions.nextLocation.name}`
+                              : 'No further camp before trailhead terminus'
+                          }
+                          onClick={() => {
+                            if (stepOptions.nextLocation) {
+                              onSlideDayEnd(
+                                stepOptions.boundaryDayIdx,
+                                stepOptions.nextLocation.id
+                              );
+                            }
+                          }}
+                        >
+                          <ChevronRight size={13} />
+                        </button>
+                      </span>
+                      <ArrowRight size={12} style={{ opacity: 0.7 }} />
+                      <span>{toWp.name.replace(' (Shelter Cove)', '')}</span>
+                    </>
+                  ) : stepOptions ? (
+                    <>
+                      <span>{fromWp.name.replace(' (Shelter Cove)', '')}</span>
+                      <ArrowRight size={12} style={{ opacity: 0.7 }} />
+                      <span className="endpoint-stepper">
+                        <button
+                          type="button"
+                          className="endpoint-stepper-btn"
+                          disabled={!stepOptions.prevLocation}
+                          title={
+                            stepOptions.prevLocation
+                              ? `Slide Day ${dayNumber} end back to ${stepOptions.prevLocation.name}`
+                              : 'Already at first camp after today’s start'
+                          }
+                          onClick={() => {
+                            if (stepOptions.prevLocation) {
+                              onSlideDayEnd(
+                                stepOptions.boundaryDayIdx,
+                                stepOptions.prevLocation.id
+                              );
+                            }
+                          }}
+                        >
+                          <ChevronLeft size={13} />
+                        </button>
+                        <span className="endpoint-stepper-label">
+                          {toWp.name.replace(' (Shelter Cove)', '')}
+                        </span>
+                        <button
+                          type="button"
+                          className="endpoint-stepper-btn"
+                          disabled={!stepOptions.nextLocation}
+                          title={
+                            stepOptions.nextLocation
+                              ? `Slide Day ${dayNumber} end forward to ${stepOptions.nextLocation.name}`
+                              : 'Blocked by next day’s camp — advance next day first'
+                          }
+                          onClick={() => {
+                            if (stepOptions.nextLocation) {
+                              onSlideDayEnd(
+                                stepOptions.boundaryDayIdx,
+                                stepOptions.nextLocation.id
+                              );
+                            }
+                          }}
+                        >
+                          <ChevronRight size={13} />
+                        </button>
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span>{fromWp.name.replace(' (Shelter Cove)', '')}</span>
+                      <ArrowRight size={12} style={{ opacity: 0.7 }} />
+                      <span>{toWp.name.replace(' (Shelter Cove)', '')}</span>
+                    </>
+                  )}
+                  <span>({legMiles} mi)</span>
                 </span>
               </>
             )}
