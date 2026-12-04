@@ -51,10 +51,14 @@ function getZoneLiveState(
   if (heightFt > zone.thresholdFt) {
     return { color: '#ef4444', label: 'Impassable', passable: false };
   }
-  if (slope > 0.05) {
+  if (zone.requiresRecedingEntry && slope > 0.05) {
     return { color: '#f59e0b', label: 'Passable (Rising)', passable: true };
   }
-  return { color: '#10b981', label: 'Passable (Receding)', passable: true };
+  return {
+    color: '#10b981',
+    label: zone.requiresRecedingEntry ? 'Passable (Receding)' : 'Passable',
+    passable: true,
+  };
 }
 
 export const CoastalMap: React.FC<CoastalMapProps> = ({
@@ -390,10 +394,13 @@ export const CoastalMap: React.FC<CoastalMapProps> = ({
               [
                 'punta-gorda',
                 'sea-lion-gulch',
+                'cooskie-creek',
                 'randall-creek',
                 'spanish-flat',
                 'big-flat',
                 'miller-flat',
+                'shipman-creek',
+                'buck-creek',
                 'gitchell-creek',
               ].includes(wp.id);
 
@@ -483,7 +490,7 @@ export const CoastalMap: React.FC<CoastalMapProps> = ({
                       className={`badge ${
                         !st.passable
                           ? 'badge-danger'
-                          : currentSlopeFtPerHr > 0.05
+                          : z.requiresRecedingEntry && currentSlopeFtPerHr > 0.05
                             ? 'badge-tight'
                             : 'badge-safe'
                       }`}

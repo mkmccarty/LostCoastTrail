@@ -13,6 +13,12 @@ export interface TideZone {
   thresholdFt: number;
   /** Estimated crossing duration at conservative 1 mph pace */
   crossingHours: number;
+  /** Extra window margin (minutes) beyond crossingHours needed to rate SAFE */
+  safeBufferMinutes: number;
+  /** Minimum clearance (ft below thresholdFt) during crossing to rate SAFE */
+  safeClearanceFt: number;
+  /** True for the long 4+ mi zones that must be timed ~2h before to ~2h after low tide */
+  requiresRecedingEntry: boolean;
   severity: 'moderate' | 'critical' | 'high';
   description: string;
   blmNote: string;
@@ -50,10 +56,13 @@ export const TIDE_ZONES: TideZone[] = [
     mileEndNtoS: 3.25,
     lengthMiles: 0.25,
     thresholdFt: 6.0,
-    crossingHours: 0.5, // ~15-30 min around point
+    crossingHours: 0.25, // ¼ mi @ 1 mph = 15 min (1 mph already includes generous margin)
+    safeBufferMinutes: 10,
+    safeClearanceFt: 0.15,
+    requiresRecedingEntry: false,
     severity: 'moderate',
     description: 'Quarter-mile rocky pinch point near the historic Punta Gorda Lighthouse.',
-    blmNote: 'Passable under ~6.0 ft. Elephant seal colony between Windy Point & Lighthouse — use bluff trail and keep dogs leashed to Sea Lion Gulch.',
+    blmNote: 'Passable under ~6.0 ft (~15 min at 1 mph for ¼ mi — needs much less margin than Zones 2 & 3). Elephant seal colony near Windy Point; keep dogs leashed to Sea Lion Gulch.',
   },
   {
     id: 'zone-2',
@@ -65,9 +74,12 @@ export const TIDE_ZONES: TideZone[] = [
     lengthMiles: 4.0,
     thresholdFt: 2.5,
     crossingHours: 4.0,
+    safeBufferMinutes: 30,
+    safeClearanceFt: 0.35,
+    requiresRecedingEntry: true,
     severity: 'critical',
     description: 'The long, serious 4-mile impassable zone with vertical bedrock cliffs and boulder beaches.',
-    blmNote: 'Passable under 2.5 ft on a receding tide. At 1 mph this requires a continuous ~4-hour daylight window under 2.5 ft.',
+    blmNote: 'Plan ~2 hrs before to ~2 hrs after low tide (< 2.5 ft, ~4 hr at 1 mph) entering on a receding tide. Cooskie Creek (mile 7.0) can split this into 1.5 mi + 2.5 mi.',
   },
   {
     id: 'zone-3',
@@ -79,9 +91,12 @@ export const TIDE_ZONES: TideZone[] = [
     lengthMiles: 4.5,
     thresholdFt: 3.0,
     crossingHours: 4.5,
+    safeBufferMinutes: 30,
+    safeClearanceFt: 0.35,
+    requiresRecedingEntry: true,
     severity: 'high',
-    description: '4.5-mile southern pinch zone between Miller Flat, Buck Creek, and Gitchell Creek.',
-    blmNote: 'Passable under 3.0 ft on a receding tide. Plan ~4.5 hours at 1 mph; Buck Creek sits near mile 20.5 as an intermediate creek.',
+    description: '4.5-mile southern pinch zone between Miller Flat, Shipman Creek, Buck Creek, and Gitchell Creek.',
+    blmNote: 'Plan ~2 hrs before to ~2.5 hrs after low tide (< 3.0 ft, ~4.5 hr at 1 mph) entering on a receding tide. Camps at Shipman Creek (19.6) and Buck Creek (20.5) can split this section.',
   },
 ];
 
@@ -136,10 +151,10 @@ export const WAYPOINTS: Waypoint[] = [
     mileNtoS: 7.0,
     lat: 40.2055,
     lon: -124.3125,
-    type: 'creek',
+    type: 'camp',
     hasWater: true,
-    hasCamp: false,
-    note: 'Inside Zone 2; seasonal creek crossing.',
+    hasCamp: true,
+    note: 'Inside Zone 2 (mile 7.0); campsite above high tide & seasonal creek that splits Zone 2 into 1.5 mi + 2.5 mi.',
   },
   {
     id: 'randall-creek',
@@ -197,6 +212,17 @@ export const WAYPOINTS: Waypoint[] = [
     note: 'North gate of Zone 3 (4.5 mi, < 3.0 ft).',
   },
   {
+    id: 'shipman-creek',
+    name: 'Shipman Creek',
+    mileNtoS: 19.6,
+    lat: 40.0862,
+    lon: -124.1355,
+    type: 'camp',
+    hasWater: true,
+    hasCamp: true,
+    note: 'Inside Zone 3 (mile 19.6); creek & flat campsites above high tide that split Zone 3 into 2.1 mi + 2.4 mi.',
+  },
+  {
     id: 'buck-creek',
     name: 'Buck Creek',
     mileNtoS: 20.5,
@@ -205,7 +231,7 @@ export const WAYPOINTS: Waypoint[] = [
     type: 'camp',
     hasWater: true,
     hasCamp: true,
-    note: 'Inside Zone 3; small bluff campsites above high tide.',
+    note: 'Inside Zone 3 (mile 20.5); bluff campsites above high tide that split Zone 3 into 3.0 mi + 1.5 mi.',
   },
   {
     id: 'gitchell-creek',
@@ -433,6 +459,107 @@ export function getDirectionalMile(mileNtoS: number, direction: Direction): numb
     : Math.round((TOTAL_TRAIL_MILES - mileNtoS) * 10) / 10;
 }
 
+export interface ZoneLegSegment {
+  zone: TideZone;
+  isPartial: boolean;
+  entryMile: number;
+  exitMile: number;
+  entryName: string;
+  exitName: string;
+  segmentMiles: number;
+  crossingHours: number;
+  displayLabel: string;
+  compactLabel: string;
+}
+
+export interface ZoneSplitOption {
+  campId: string;
+  campName: string;
+  kind: 'mid-zone' | 'stage-before' | 'layover';
+  buttonLabel: string;
+  tooltip: string;
+}
+
+function findLandmarkNameNearMile(mile: number): string {
+  let best = WAYPOINTS[0];
+  let bestDist = Infinity;
+  for (const wp of WAYPOINTS) {
+    const d = Math.abs(wp.mileNtoS - mile);
+    if (d < bestDist) {
+      bestDist = d;
+      best = wp;
+    }
+  }
+  return best.name.replace(' (Shelter Cove)', '').replace(' Lighthouse', '');
+}
+
+/**
+ * Computes the exact portion of `zone` traversed on a leg from `fromId` to `toId`.
+ * Returns null if the leg does not enter `zone`.
+ */
+export function getZoneLegSegment(
+  zone: TideZone,
+  fromId: string,
+  toId: string,
+  direction: Direction
+): ZoneLegSegment | null {
+  const fromWp = WAYPOINT_BY_ID[fromId];
+  const toWp = WAYPOINT_BY_ID[toId];
+  if (!fromWp || !toWp) return null;
+
+  const legLo = Math.min(fromWp.mileNtoS, toWp.mileNtoS);
+  const legHi = Math.max(fromWp.mileNtoS, toWp.mileNtoS);
+
+  const segLo = Math.max(legLo, zone.mileStartNtoS);
+  const segHi = Math.min(legHi, zone.mileEndNtoS);
+  const rawMiles = segHi - segLo;
+  if (rawMiles <= 0.01) return null;
+
+  const segmentMiles = Math.round(rawMiles * 100) / 100;
+  const crossingHours = Math.round(((segmentMiles / zone.lengthMiles) * zone.crossingHours) * 100) / 100;
+  const isPartial = segmentMiles < zone.lengthMiles - 0.05;
+
+  const entryMile = direction === 'N_TO_S' ? segLo : segHi;
+  const exitMile = direction === 'N_TO_S' ? segHi : segLo;
+  const entryName = findLandmarkNameNearMile(entryMile);
+  const exitName = findLandmarkNameNearMile(exitMile);
+
+  const displayLabel = isPartial
+    ? `Zone ${zone.number} (Part) · ${entryName} → ${exitName}`
+    : zone.shortName;
+  const compactLabel = isPartial
+    ? `Z${zone.number} (${segmentMiles.toFixed(1)}mi)`
+    : `Z${zone.number}`;
+
+  return {
+    zone,
+    isPartial,
+    entryMile,
+    exitMile,
+    entryName,
+    exitName,
+    segmentMiles,
+    crossingHours,
+    displayLabel,
+    compactLabel,
+  };
+}
+
+export function getZonesCrossedOnLeg(
+  fromId: string,
+  toId: string,
+  direction: Direction
+): ('zone-1' | 'zone-2' | 'zone-3')[] {
+  const ordered = direction === 'N_TO_S' ? TIDE_ZONES : [...TIDE_ZONES].reverse();
+  const res: ('zone-1' | 'zone-2' | 'zone-3')[] = [];
+  for (const z of ordered) {
+    if (getZoneLegSegment(z, fromId, toId, direction) !== null) {
+      res.push(z.id);
+    }
+  }
+  return res;
+}
+
 const STAGING_CAMP_BEFORE_ZONE: Record<
   Direction,
   Record<'zone-1' | 'zone-2' | 'zone-3', string>
@@ -450,46 +577,121 @@ const STAGING_CAMP_BEFORE_ZONE: Record<
 };
 
 /**
- * Splits `dayIdx` at the staging camp immediately before `zoneId`,
- * moving `zoneId` (and any subsequent zones on that leg) to the next day.
+ * Returns available camp split points for breaking up or staging before `seg` on `day`:
+ * 1) Mid-zone camps strictly inside `seg` (Cooskie Creek in Zone 2; Shipman Creek & Buck Creek in Zone 3)
+ * 2) Pre-zone staging camp (or layover day if already at the entry camp)
  */
-export function splitItineraryForZone(
+export function getSplitOptionsForZoneSegment(
+  day: ItineraryDayTemplate,
+  seg: ZoneLegSegment,
+  direction: Direction
+): ZoneSplitOption[] {
+  const options: ZoneSplitOption[] = [];
+  const segLo = Math.min(seg.entryMile, seg.exitMile);
+  const segHi = Math.max(seg.entryMile, seg.exitMile);
+
+  // 1. Mid-zone camps strictly inside this crossed segment
+  const midCamps = WAYPOINTS.filter(
+    (wp) => wp.hasCamp && wp.mileNtoS > segLo + 0.05 && wp.mileNtoS < segHi - 0.05
+  ).sort((a, b) => (direction === 'N_TO_S' ? a.mileNtoS - b.mileNtoS : b.mileNtoS - a.mileNtoS));
+
+  for (const wp of midCamps) {
+    const todayMi = Math.round(Math.abs(wp.mileNtoS - seg.entryMile) * 10) / 10;
+    const tomorrowMi = Math.round(Math.abs(seg.exitMile - wp.mileNtoS) * 10) / 10;
+    const shortCamp = wp.name.replace(' Creek', ' Cr.');
+    options.push({
+      campId: wp.id,
+      campName: wp.name,
+      kind: 'mid-zone',
+      buttonLabel: `Split @ ${shortCamp} (${todayMi}+${tomorrowMi} mi)`,
+      tooltip: `Break up Zone ${seg.zone.number} by camping at ${wp.name}: hike ${todayMi} mi in-zone today and ${tomorrowMi} mi tomorrow`,
+    });
+  }
+
+  // 2. Staging camp right at the entry of this segment (or pre-zone gate)
+  let entryGateId = STAGING_CAMP_BEFORE_ZONE[direction][seg.zone.id];
+  if (seg.isPartial) {
+    const match = WAYPOINTS.find(
+      (wp) => wp.hasCamp && Math.abs(wp.mileNtoS - seg.entryMile) < 0.15
+    );
+    if (match) entryGateId = match.id;
+  }
+  const gateWp = WAYPOINT_BY_ID[entryGateId];
+  const gateName = gateWp?.name.replace(' (Shelter Cove)', '') ?? entryGateId;
+
+  if (day.fromId !== entryGateId) {
+    options.push({
+      campId: entryGateId,
+      campName: gateName,
+      kind: 'stage-before',
+      buttonLabel: `Stage @ ${gateName.replace(' Creek', ' Cr.')}`,
+      tooltip: `Camp at ${gateName} before entering ${seg.displayLabel} and cross tomorrow`,
+    });
+  } else {
+    options.push({
+      campId: entryGateId,
+      campName: gateName,
+      kind: 'layover',
+      buttonLabel: `Hold Day @ ${gateName.replace(' Creek', ' Cr.')}`,
+      tooltip: `Take a layover day at ${gateName} and wait for tomorrow's low-tide window`,
+    });
+  }
+
+  return options;
+}
+
+/**
+ * Splits `dayIdx` at `campWaypointId` (either a mid-zone camp like Cooskie, Shipman,
+ * or Buck Creek that breaks up the impassable zone across two days, or a pre-zone staging camp).
+ */
+export function splitItineraryAtCamp(
   itinerary: ItineraryDayTemplate[],
   dayIdx: number,
+  campWaypointId: string,
   zoneId: 'zone-1' | 'zone-2' | 'zone-3',
   direction: Direction
 ): ItineraryDayTemplate[] {
   const targetDay = itinerary[dayIdx];
   if (!targetDay) return itinerary;
 
-  const zonePos = targetDay.zonesCrossed.indexOf(zoneId);
-  if (zonePos === -1) return itinerary;
+  const campWp = WAYPOINT_BY_ID[campWaypointId];
+  if (!campWp) return itinerary;
 
-  const gateCampId = STAGING_CAMP_BEFORE_ZONE[direction][zoneId];
-  const gateCampName = WAYPOINT_BY_ID[gateCampId]?.name ?? gateCampId;
-  const zoneName = ZONE_BY_ID[zoneId].shortName;
+  const campName = campWp.name.replace(' (Shelter Cove)', '');
+  const destName =
+    WAYPOINT_BY_ID[targetDay.toId]?.name.replace(' (Shelter Cove)', '') ?? targetDay.toId;
+  const zone = ZONE_BY_ID[zoneId];
 
-  const zonesToday = targetDay.zonesCrossed.slice(0, zonePos);
-  const zonesTomorrow = targetDay.zonesCrossed.slice(zonePos);
+  const isLayover = targetDay.fromId === campWaypointId;
+  const zonesToday = isLayover
+    ? []
+    : getZonesCrossedOnLeg(targetDay.fromId, campWaypointId, direction);
+  const zonesTomorrow = getZonesCrossedOnLeg(campWaypointId, targetDay.toId, direction);
 
-  const isLayover = targetDay.fromId === gateCampId;
+  const todaySeg = getZoneLegSegment(zone, targetDay.fromId, campWaypointId, direction);
+  const tomorrowSeg = getZoneLegSegment(zone, campWaypointId, targetDay.toId, direction);
+  const isMidZoneSplit = !isLayover && todaySeg !== null && tomorrowSeg !== null;
 
   const firstHalf: ItineraryDayTemplate = {
     dayNumber: targetDay.dayNumber,
     fromId: targetDay.fromId,
-    toId: gateCampId,
+    toId: campWaypointId,
     zonesCrossed: zonesToday,
     campNote: isLayover
-      ? `Hold / rest day at ${gateCampName} waiting for tomorrow's ${zoneName} low-tide window.`
-      : `Split day: hike to ${gateCampName} and camp before ${zoneName} to catch tomorrow's tide.`,
+      ? `Hold / rest day at ${campName} waiting for tomorrow's ${zone.shortName} low-tide window.`
+      : isMidZoneSplit
+        ? `Mid-zone split: cross first ${todaySeg.segmentMiles} mi of Zone ${zone.number} (${todaySeg.entryName} → ${campName}) and camp above high tide at ${campName}.`
+        : `Split day: hike to ${campName} and stage before ${zone.shortName} for tomorrow's tide.`,
   };
 
   const secondHalf: ItineraryDayTemplate = {
     dayNumber: targetDay.dayNumber + 1,
-    fromId: gateCampId,
+    fromId: campWaypointId,
     toId: targetDay.toId,
     zonesCrossed: zonesTomorrow,
-    campNote: `Cross ${zoneName} from ${gateCampName} on today's low-tide window, continue to ${WAYPOINT_BY_ID[targetDay.toId]?.name.replace(' (Shelter Cove)', '') ?? targetDay.toId}.`,
+    campNote: isMidZoneSplit
+      ? `Finish remaining ${tomorrowSeg.segmentMiles} mi of Zone ${zone.number} (${campName} → ${tomorrowSeg.exitName}) on today's low tide, continue to ${destName}.`
+      : `Cross ${zone.shortName} from ${campName} on today's low-tide window, continue to ${destName}.`,
   };
 
   const updated = [
@@ -500,4 +702,14 @@ export function splitItineraryForZone(
   ];
 
   return updated.map((d, i) => ({ ...d, dayNumber: i + 1 }));
+}
+
+export function splitItineraryForZone(
+  itinerary: ItineraryDayTemplate[],
+  dayIdx: number,
+  zoneId: 'zone-1' | 'zone-2' | 'zone-3',
+  direction: Direction
+): ItineraryDayTemplate[] {
+  const gateCampId = STAGING_CAMP_BEFORE_ZONE[direction][zoneId];
+  return splitItineraryAtCamp(itinerary, dayIdx, gateCampId, zoneId, direction);
 }

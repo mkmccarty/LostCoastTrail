@@ -28,6 +28,9 @@ export interface ZoneCrossingEvaluation {
   entryMinutes: number | null;
   enterByMinutes: number | null;
   exitMinutes: number | null;
+  windowStartMinutes: number | null;
+  windowEndMinutes: number | null;
+  lowTideMinutes: number | null;
   entryTimeLabel: string;
   enterByDeadlineLabel: string;
   exitTimeLabel: string;
@@ -35,6 +38,11 @@ export interface ZoneCrossingEvaluation {
   windowDurationHours: number;
   isRecedingAtEntry: boolean;
   reason: string;
+}
+
+export interface ZoneEvalOptions {
+  safeBufferMinutes?: number;
+  requiresRecedingEntry?: boolean;
 }
 
 export interface TideFetchResult {
@@ -343,14 +351,21 @@ export function evaluateZoneCrossing(
   dayData: DayTideData | undefined,
   dateStr: string,
   thresholdFt: number,
-  crossingHours: number
+  crossingHours: number,
+  options?: ZoneEvalOptions
 ): ZoneCrossingEvaluation {
+  const safeBufferMinutes = options?.safeBufferMinutes ?? 30;
+  const requiresRecedingEntry = options?.requiresRecedingEntry ?? true;
+
   if (!dayData || dayData.points.length === 0) {
     return {
       status: 'IMPASSABLE',
       entryMinutes: null,
       enterByMinutes: null,
       exitMinutes: null,
+      windowStartMinutes: null,
+      windowEndMinutes: null,
+      lowTideMinutes: null,
       entryTimeLabel: '—',
       enterByDeadlineLabel: '—',
       exitTimeLabel: '—',
@@ -363,7 +378,7 @@ export function evaluateZoneCrossing(
 
   const daylight = getDaylightForDate(dateStr);
   const pts = dayData.points;
-  const needMinutes = crossingHours * 60;
+  const needMinutes = Math.round(crossingHours * 60);
 
   // Find contiguous daylight intervals where heightFt <= thresholdFt
   interface Window {
@@ -373,12 +388,29 @@ export function evaluateZoneCrossing(
     endMin: number;
     durationMin: number;
     minHeight: number;
-    entrySlope: number;
+    troughMin: number;
   }
 
   const daylightWindows: Window[] = [];
   let inWin = false;
   let startIdx = 0;
+
+  const pushWindow = (sIdx: number, eIdx: number) => {
+    const slice = pts.slice(sIdx, eIdx + 1);
+    let minPt = slice[0];
+    for (const s of slice) {
+      if (s.heightFt < minPt.heightFt) minPt = s;
+    }
+    daylightWindows.push({
+      startIdx: sIdx,
+      endIdx: eIdx,
+      startMin: pts[sIdx].minutes,
+      endMin: pts[eIdx].minutes,
+      durationMin: pts[eIdx].minutes - pts[sIdx].minutes,
+      minHeight: minPt.heightFt,
+      troughMin: minPt.minutes,
+    });
+  };
 
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i];
@@ -389,35 +421,14 @@ export function evaluateZoneCrossing(
       startIdx = i;
     } else if (!ok && inWin) {
       inWin = false;
-      const endIdx = i - 1;
-      const slice = pts.slice(startIdx, endIdx + 1);
-      daylightWindows.push({
-        startIdx,
-        endIdx,
-        startMin: pts[startIdx].minutes,
-        endMin: pts[endIdx].minutes,
-        durationMin: pts[endIdx].minutes - pts[startIdx].minutes,
-        minHeight: Math.min(...slice.map((s) => s.heightFt)),
-        entrySlope: pts[startIdx].slopeFtPerHr,
-      });
+      pushWindow(startIdx, i - 1);
     }
   }
   if (inWin) {
-    const endIdx = pts.length - 1;
-    const slice = pts.slice(startIdx, endIdx + 1);
-    daylightWindows.push({
-      startIdx,
-      endIdx,
-      startMin: pts[startIdx].minutes,
-      endMin: pts[endIdx].minutes,
-      durationMin: pts[endIdx].minutes - pts[startIdx].minutes,
-      minHeight: Math.min(...slice.map((s) => s.heightFt)),
-      entrySlope: pts[startIdx].slopeFtPerHr,
-    });
+    pushWindow(startIdx, pts.length - 1);
   }
 
   if (daylightWindows.length === 0) {
-    // Check if there was a nighttime low tide under threshold
     const nightLow = pts.some((p) => p.heightFt <= thresholdFt);
     const minAny = Math.min(...pts.map((p) => p.heightFt));
     return {
@@ -425,6 +436,9 @@ export function evaluateZoneCrossing(
       entryMinutes: null,
       enterByMinutes: null,
       exitMinutes: null,
+      windowStartMinutes: null,
+      windowEndMinutes: null,
+      lowTideMinutes: null,
       entryTimeLabel: 'None',
       enterByDeadlineLabel: 'None',
       exitTimeLabel: '—',
@@ -437,26 +451,39 @@ export function evaluateZoneCrossing(
     };
   }
 
-  // Pick the longest daylight window
-  daylightWindows.sort((a, b) => b.durationMin - a.durationMin);
+  // Pick the best daylight window (preferring longest window, or lowest trough if tied)
+  daylightWindows.sort((a, b) => b.durationMin - a.durationMin || a.minHeight - b.minHeight);
   const best = daylightWindows[0];
   const durationHours = Math.round((best.durationMin / 60) * 10) / 10;
 
-  // Optimal entry: start of window (receding), or if window starts right at sunrise, start at sunrise
-  const entryMinutes = best.startMin;
-  const enterByMinutes = Math.max(best.startMin, best.endMin - needMinutes);
-  const exitMinutes = entryMinutes + needMinutes;
-  const isRecedingAtEntry = best.entrySlope <= 0.05;
+  const latestSafeEntry = Math.max(best.startMin, best.endMin - needMinutes);
+
+  // For the big 4+ mi zones, center crossing ~half before & ~half after low tide (~2h before / ~2h after).
+  // For short ¼-mi Punta Gorda, also align near low tide or comfortable mid-window without requiring ±2h.
+  const idealCentered = Math.round((best.troughMin - needMinutes / 2) / 6) * 6;
+  const entryMinutes = Math.max(best.startMin, Math.min(latestSafeEntry, idealCentered));
+  const enterByMinutes = latestSafeEntry;
+  const exitMinutes = Math.min(best.endMin, entryMinutes + needMinutes);
+
+  const entrySample = pts.reduce((closest, p) =>
+    Math.abs(p.minutes - entryMinutes) < Math.abs(closest.minutes - entryMinutes) ? p : closest
+  );
+  const isRecedingAtEntry = entrySample.slopeFtPerHr <= 0.05;
 
   if (best.durationMin >= needMinutes) {
-    // Check if there's comfortable margin (>= 30 min) and receding entry
     const marginMin = best.durationMin - needMinutes;
-    const status = marginMin >= 30 && isRecedingAtEntry ? 'SAFE' : 'TIGHT';
+    const recedingOk = !requiresRecedingEntry || isRecedingAtEntry;
+    const status = marginMin >= safeBufferMinutes && recedingOk ? 'SAFE' : 'TIGHT';
+
+    const lowTimeStr = formatMinutesAsTime(best.troughMin);
     return {
       status,
       entryMinutes,
       enterByMinutes,
       exitMinutes,
+      windowStartMinutes: best.startMin,
+      windowEndMinutes: best.endMin,
+      lowTideMinutes: best.troughMin,
       entryTimeLabel: formatMinutesAsTime(entryMinutes),
       enterByDeadlineLabel: formatMinutesAsTime(enterByMinutes),
       exitTimeLabel: formatMinutesAsTime(exitMinutes),
@@ -465,25 +492,30 @@ export function evaluateZoneCrossing(
       isRecedingAtEntry,
       reason:
         status === 'SAFE'
-          ? `${durationHours.toFixed(1)} hr daylight window under ${thresholdFt.toFixed(1)} ft · Receding at entry (+${Math.round(marginMin)}m buffer).`
-          : `${durationHours.toFixed(1)} hr daylight window under ${thresholdFt.toFixed(1)} ft · Tight margin (${Math.round(marginMin)}m buffer${!isRecedingAtEntry ? ', rising tide at entry' : ''}).`,
+          ? requiresRecedingEntry
+            ? `${durationHours.toFixed(1)} hr daylight window under ${thresholdFt.toFixed(1)} ft · Centered around ${lowTimeStr} low tide (+${Math.round(marginMin)}m buffer).`
+            : `Passable for ${durationHours.toFixed(1)} daylight hrs under ${thresholdFt.toFixed(1)} ft (only ~${needMinutes}m needed at 1 mph).`
+          : `${durationHours.toFixed(1)} hr daylight window under ${thresholdFt.toFixed(1)} ft · Tight margin (${Math.round(marginMin)}m buffer${requiresRecedingEntry && !isRecedingAtEntry ? ', rising tide at entry' : ''}).`,
     };
   }
 
-  // Window exists in daylight, but shorter than crossingHours at 1 mph
+  // Window exists in daylight, but slightly shorter than crossingHours at 1 mph
   if (best.durationMin >= needMinutes * 0.8) {
     return {
       status: 'TIGHT',
-      entryMinutes,
-      enterByMinutes: entryMinutes,
+      entryMinutes: best.startMin,
+      enterByMinutes: best.startMin,
       exitMinutes: best.endMin,
-      entryTimeLabel: formatMinutesAsTime(entryMinutes),
-      enterByDeadlineLabel: formatMinutesAsTime(entryMinutes),
+      windowStartMinutes: best.startMin,
+      windowEndMinutes: best.endMin,
+      lowTideMinutes: best.troughMin,
+      entryTimeLabel: formatMinutesAsTime(best.startMin),
+      enterByDeadlineLabel: formatMinutesAsTime(best.startMin),
       exitTimeLabel: formatMinutesAsTime(best.endMin),
       minTideFt: Math.round(best.minHeight * 10) / 10,
       windowDurationHours: durationHours,
       isRecedingAtEntry,
-      reason: `Only ${durationHours.toFixed(1)} hr daylight window under ${thresholdFt.toFixed(1)} ft (1 mph pace needs ${crossingHours.toFixed(1)} hr).`,
+      reason: `Only ${durationHours.toFixed(1)} hr daylight window under ${thresholdFt.toFixed(1)} ft (1 mph pace needs ${crossingHours.toFixed(2).replace(/\.?0+$/, '')} hr).`,
     };
   }
 
@@ -492,12 +524,15 @@ export function evaluateZoneCrossing(
     entryMinutes: null,
     enterByMinutes: null,
     exitMinutes: null,
+    windowStartMinutes: best.startMin,
+    windowEndMinutes: best.endMin,
+    lowTideMinutes: best.troughMin,
     entryTimeLabel: 'Too short',
     enterByDeadlineLabel: '—',
     exitTimeLabel: '—',
     minTideFt: Math.round(best.minHeight * 10) / 10,
     windowDurationHours: durationHours,
     isRecedingAtEntry,
-    reason: `Daylight window is only ${durationHours.toFixed(1)} hr under ${thresholdFt.toFixed(1)} ft (need ${crossingHours.toFixed(1)} hr at 1 mph) — Move dates.`,
+    reason: `Daylight window is only ${durationHours.toFixed(1)} hr under ${thresholdFt.toFixed(1)} ft (need ${crossingHours.toFixed(2).replace(/\.?0+$/, '')} hr at 1 mph) — Split day or move dates.`,
   };
 }

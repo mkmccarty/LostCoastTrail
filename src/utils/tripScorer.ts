@@ -55,30 +55,37 @@ export function scoreSingleStartDate(
     for (const zId of day.zonesCrossed) {
       totalZones++;
       const zone = ZONE_BY_ID[zId];
-      const ev = evaluateZoneCrossing(dayData, dateStr, zone.thresholdFt, zone.crossingHours);
+      const ev = evaluateZoneCrossing(dayData, dateStr, zone.thresholdFt, zone.crossingHours, {
+        safeBufferMinutes: zone.safeBufferMinutes,
+        requiresRecedingEntry: zone.requiresRecedingEntry,
+      });
 
       if (ev.status === 'SAFE') {
         safeCount++;
-        score += 100;
+        score += zone.requiresRecedingEntry ? 110 : 60;
       } else if (ev.status === 'TIGHT') {
         tightCount++;
-        score += 45;
+        score += 40;
       } else {
         impassableCount++;
-        score -= 120;
+        score -= 130;
       }
 
       if (ev.entryMinutes !== null && ev.exitMinutes !== null) {
-        const afterSunrise = ev.entryMinutes - daylight.sunriseMinutes;
-        const beforeSunset = daylight.sunsetMinutes - ev.exitMinutes;
-        const edgeBuffer = Math.min(afterSunrise, beforeSunset);
+        // Measure dawn/dusk margin from the major low-tide zones (Zone 2 & Zone 3)
+        // unless Punta Gorda's window itself is unusually narrow (< 4h).
+        if (zone.requiresRecedingEntry || ev.windowDurationHours < 4) {
+          const afterSunrise = ev.entryMinutes - daylight.sunriseMinutes;
+          const beforeSunset = daylight.sunsetMinutes - ev.exitMinutes;
+          const edgeBuffer = Math.min(afterSunrise, beforeSunset);
 
-        minEdgeBufferMin =
-          minEdgeBufferMin === null ? edgeBuffer : Math.min(minEdgeBufferMin, edgeBuffer);
+          minEdgeBufferMin =
+            minEdgeBufferMin === null ? edgeBuffer : Math.min(minEdgeBufferMin, edgeBuffer);
 
-        score += Math.max(0, Math.min(180, edgeBuffer)) * 0.25;
+          score += Math.max(0, Math.min(180, edgeBuffer)) * 0.25;
+        }
 
-        if (ev.isRecedingAtEntry) {
+        if (zone.requiresRecedingEntry && ev.isRecedingAtEntry) {
           score += 10;
         }
       }
