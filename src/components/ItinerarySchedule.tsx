@@ -13,6 +13,8 @@ import { addDaysYMD, formatDisplayDate } from '../utils/permitUtils';
 import { formatMinutesAsTime, getDaylightForDate } from '../utils/solarUtils';
 import { DayTideData, evaluateZoneCrossing } from '../utils/tideService';
 import { DayHikePlan } from '../utils/hikeTiming';
+import { buildEntireTripCalendarEvent } from '../utils/calendarUtils';
+import { CalendarActionMenu } from './CalendarActionMenu';
 import { ZoneSectionTideGraph } from './ZoneSectionTideGraph';
 import {
   CalendarCheck,
@@ -47,6 +49,8 @@ interface ItineraryScheduleProps {
   isCustomized: boolean;
   onResetItinerary: () => void;
   tidesByDate: Record<string, DayTideData>;
+  groupSize: number;
+  shareUrl?: string;
 }
 
 export const ItinerarySchedule: React.FC<ItineraryScheduleProps> = ({
@@ -62,6 +66,8 @@ export const ItinerarySchedule: React.FC<ItineraryScheduleProps> = ({
   isCustomized,
   onResetItinerary,
   tidesByDate,
+  groupSize,
+  shareUrl,
 }) => {
   let hasImpassable = false;
   let hasTight = false;
@@ -118,6 +124,47 @@ export const ItinerarySchedule: React.FC<ItineraryScheduleProps> = ({
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <CalendarActionMenu
+            buttonLabel="Add Trip to Calendar"
+            buttonTitle="Create a single multi-day calendar entry for the entire trip with a text version of this schedule in the notes"
+            menuHeading={`${itinerary.length}-Day Lost Coast Trail Trip`}
+            menuSubheading={`${
+              buildEntireTripCalendarEvent({
+                startDateStr,
+                direction,
+                itinerary,
+                dayPlans,
+                tidesByDate,
+                groupSize,
+                shareUrl,
+              }).dateSpanLabel
+            } · Schedule in notes`}
+            icon="calendar"
+            align="right"
+            buttonStyle={{ fontSize: '0.75rem', padding: '5px 9px' }}
+            getEventSpec={() =>
+              buildEntireTripCalendarEvent({
+                startDateStr,
+                direction,
+                itinerary,
+                dayPlans,
+                tidesByDate,
+                groupSize,
+                shareUrl,
+              }).spec
+            }
+            copyText={() =>
+              buildEntireTripCalendarEvent({
+                startDateStr,
+                direction,
+                itinerary,
+                dayPlans,
+                tidesByDate,
+                groupSize,
+                shareUrl,
+              }).scheduleText
+            }
+          />
           {isCustomized && (
             <button
               type="button"

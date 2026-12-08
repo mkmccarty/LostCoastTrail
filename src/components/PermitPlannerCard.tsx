@@ -1,20 +1,36 @@
 import React from 'react';
+import { Direction } from '../data/trailData';
+import { buildPermitReminderEvent } from '../utils/calendarUtils';
 import { formatDisplayDate, getPermitDetails } from '../utils/permitUtils';
+import { CalendarActionMenu } from './CalendarActionMenu';
 import { Ticket, ExternalLink, CalendarClock, Users, Flame } from 'lucide-react';
 
 interface PermitPlannerCardProps {
   startDateStr: string;
+  tripDays: number;
+  direction: Direction;
   groupSize: number;
   onChangeGroupSize: (size: number) => void;
+  shareUrl?: string;
 }
 
 export const PermitPlannerCard: React.FC<PermitPlannerCardProps> = ({
   startDateStr,
+  tripDays,
+  direction,
   groupSize,
   onChangeGroupSize,
+  shareUrl,
 }) => {
   const permit = getPermitDetails(startDateStr);
   const totalCost = permit.reservationFee + permit.perPersonFee * groupSize;
+  const permitReminder = buildPermitReminderEvent({
+    startDateStr,
+    tripDays,
+    direction,
+    groupSize,
+    shareUrl,
+  });
 
   const statusBadgeClass =
     permit.status === 'upcoming'
@@ -51,24 +67,67 @@ export const PermitPlannerCard: React.FC<PermitPlannerCardProps> = ({
       >
         <div
           style={{
-            fontSize: '0.72rem',
-            textTransform: 'uppercase',
-            letterSpacing: '0.06em',
-            color: 'var(--text-muted)',
-            marginBottom: 3,
             display: 'flex',
-            alignItems: 'center',
-            gap: 5,
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            gap: 10,
+            flexWrap: 'wrap',
           }}
         >
-          <CalendarClock size={13} color="#38bdf8" />
-          90-Day Rolling Release (Recreation.gov #445864)
-        </div>
-        <div className="mono" style={{ fontSize: '1.02rem', fontWeight: 700, color: '#eef4f8' }}>
-          {permit.bookingOpensLabel}
-        </div>
-        <div style={{ fontSize: '0.77rem', color: 'var(--text-secondary)', marginTop: 3 }}>
-          {permit.statusLabel}
+          <div style={{ flex: '1 1 190px', minWidth: 0 }}>
+            <div
+              style={{
+                fontSize: '0.72rem',
+                textTransform: 'uppercase',
+                letterSpacing: '0.06em',
+                color: 'var(--text-muted)',
+                marginBottom: 3,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 5,
+              }}
+            >
+              <CalendarClock size={13} color="#38bdf8" />
+              90-Day Rolling Release (Recreation.gov #445864)
+            </div>
+            <div
+              className="mono"
+              style={{ fontSize: '1.02rem', fontWeight: 700, color: '#eef4f8' }}
+            >
+              {permit.bookingOpensLabel}
+            </div>
+            <div style={{ fontSize: '0.77rem', color: 'var(--text-secondary)', marginTop: 3 }}>
+              {permit.statusLabel}
+            </div>
+          </div>
+
+          <CalendarActionMenu
+            buttonLabel="Permit Reminder"
+            buttonTitle={
+              permitReminder.isWindowAlreadyOpen
+                ? 'Booking window is already open — add a reminder for tomorrow at 7:00 AM PT to book or check cancellations'
+                : `Create a calendar reminder for ${permit.bookingOpensLabel} when permits release`
+            }
+            menuHeading={
+              permitReminder.isWindowAlreadyOpen
+                ? 'Permit Window Open · Cancellation Check'
+                : '90-Day Permit Release Reminder'
+            }
+            menuSubheading={permitReminder.reminderDateLabel}
+            icon="bell"
+            variant="accent"
+            align="right"
+            buttonStyle={{ fontSize: '0.76rem', padding: '6px 10px', flexShrink: 0 }}
+            getEventSpec={() =>
+              buildPermitReminderEvent({
+                startDateStr,
+                tripDays,
+                direction,
+                groupSize,
+                shareUrl,
+              }).spec
+            }
+          />
         </div>
       </div>
 

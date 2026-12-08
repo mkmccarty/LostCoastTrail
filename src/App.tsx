@@ -29,6 +29,8 @@ import { AlmanacCard } from './components/AlmanacCard';
 import { DisclaimerModal } from './components/DisclaimerModal';
 import { AnnualCalendarModal } from './components/AnnualCalendarModal';
 import { PrintTripSheet } from './components/PrintTripSheet';
+import { CalendarActionMenu } from './components/CalendarActionMenu';
+import { buildEntireTripCalendarEvent } from './utils/calendarUtils';
 import {
   Mountain,
   ChevronLeft,
@@ -394,6 +396,47 @@ export function App() {
               <AlertCircle size={12} /> Offline Tide Estimate
             </span>
           )}
+          <CalendarActionMenu
+            buttonLabel="Add Trip to Calendar"
+            buttonTitle="Create a single calendar entry covering the entire trip duration with a text version of the schedule in the notes"
+            menuHeading={`${itinerary.length}-Day Lost Coast Trail Trip`}
+            menuSubheading={`${
+              buildEntireTripCalendarEvent({
+                startDateStr,
+                direction,
+                itinerary,
+                dayPlans,
+                tidesByDate: tideResult?.byDate ?? {},
+                groupSize,
+                shareUrl: currentShareUrl,
+              }).dateSpanLabel
+            } · Schedule in notes`}
+            icon="calendar"
+            align="right"
+            buttonStyle={{ fontSize: '0.79rem', padding: '6px 11px' }}
+            getEventSpec={() =>
+              buildEntireTripCalendarEvent({
+                startDateStr,
+                direction,
+                itinerary,
+                dayPlans,
+                tidesByDate: tideResult?.byDate ?? {},
+                groupSize,
+                shareUrl: currentShareUrl,
+              }).spec
+            }
+            copyText={() =>
+              buildEntireTripCalendarEvent({
+                startDateStr,
+                direction,
+                itinerary,
+                dayPlans,
+                tidesByDate: tideResult?.byDate ?? {},
+                groupSize,
+                shareUrl: currentShareUrl,
+              }).scheduleText
+            }
+          />
           <button
             type="button"
             className="btn"
@@ -589,13 +632,18 @@ export function App() {
               setDayStartOverrides({});
             }}
             tidesByDate={tideResult?.byDate ?? {}}
+            groupSize={groupSize}
+            shareUrl={currentShareUrl}
           />
 
           <div className="two-col-sub">
             <PermitPlannerCard
               startDateStr={startDateStr}
+              tripDays={itinerary.length}
+              direction={direction}
               groupSize={groupSize}
               onChangeGroupSize={setGroupSize}
+              shareUrl={currentShareUrl}
             />
             <TrailChecklistCard
               checked={checklistChecked}
