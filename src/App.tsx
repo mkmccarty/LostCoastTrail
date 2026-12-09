@@ -58,6 +58,7 @@ export function App() {
     d.setDate(d.getDate() + 90);
     return formatYMD(d);
   });
+  const [stripCenterDateStr, setStripCenterDateStr] = useState<string>(startDateStr);
   const [tripDays, setTripDays] = useState<number>(
     () => initialUrlState?.tripDays ?? initialCookieSettings?.tripDays ?? 3
   );
@@ -176,11 +177,20 @@ export function App() {
     setChecklistChecked((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const updateStartDate = (nextYmd: string, resetSelectedDay = false) => {
+  const updateStartDate = (
+    nextYmd: string,
+    resetSelectedDay = false,
+    forceCenterStrip = false
+  ) => {
     setStartDateStr(nextYmd);
     setDayStartOverrides({});
     if (resetSelectedDay) {
       setSelectedDayIdx(0);
+    }
+    const minInner = addDaysYMD(stripCenterDateStr, -2);
+    const maxInner = addDaysYMD(stripCenterDateStr, 2);
+    if (forceCenterStrip || nextYmd < minInner || nextYmd > maxInner) {
+      setStripCenterDateStr(nextYmd);
     }
   };
 
@@ -204,12 +214,12 @@ export function App() {
   const effectiveDays = itinerary.length;
 
   const windowBeginStr = useMemo(
-    () => addDaysYMD(startDateStr, -3),
-    [startDateStr]
+    () => addDaysYMD(stripCenterDateStr, -3),
+    [stripCenterDateStr]
   );
   const windowEndStr = useMemo(
-    () => addDaysYMD(startDateStr, 3 + effectiveDays),
-    [startDateStr, effectiveDays]
+    () => addDaysYMD(stripCenterDateStr, 3 + effectiveDays),
+    [stripCenterDateStr, effectiveDays]
   );
 
   // Clamp selectedDayIdx when itinerary shrinks
@@ -237,12 +247,12 @@ export function App() {
   const candidateDates = useMemo(
     () =>
       evaluateCandidateDates(
-        startDateStr,
+        stripCenterDateStr,
         tripDays,
         direction,
         tideResult?.byDate ?? {}
       ),
-    [startDateStr, tripDays, direction, tideResult]
+    [stripCenterDateStr, tripDays, direction, tideResult]
   );
 
   const dayPlans = useMemo(() => {
@@ -355,7 +365,7 @@ export function App() {
   const jumpToTodayPlus = (daysAhead: number) => {
     const d = new Date();
     d.setDate(d.getDate() + daysAhead);
-    updateStartDate(formatYMD(d), true);
+    updateStartDate(formatYMD(d), true, true);
   };
 
   return (
@@ -369,7 +379,7 @@ export function App() {
         onChangeTripDays={updateTripDays}
         direction={direction}
         onChangeDirection={updateDirection}
-        onSelectStartDate={(ymd) => updateStartDate(ymd, true)}
+        onSelectStartDate={(ymd) => updateStartDate(ymd, true, true)}
       />
       {/* Header */}
       <header className="top-header">
@@ -577,9 +587,18 @@ export function App() {
       {/* Best Start Dates Around Selection */}
       <BestDatesStrip
         selectedStartDateStr={startDateStr}
+        stripCenterDateStr={stripCenterDateStr}
         candidates={candidateDates}
         loading={loadingTides}
-        onSelectStartDate={(ymd) => updateStartDate(ymd, true)}
+        onSelectTile={(ymd, idx) => {
+          const isOuterEdge = idx === 0 || idx === 6;
+          setStartDateStr(ymd);
+          setDayStartOverrides({});
+          setSelectedDayIdx(0);
+          if (isOuterEdge) {
+            setStripCenterDateStr(ymd);
+          }
+        }}
       />
 
       {/* Main Dashboard Grid */}

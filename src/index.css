@@ -420,6 +420,36 @@ a:hover {
   }
 }
 
+@keyframes stripSlideFromRight {
+  from {
+    opacity: 0.65;
+    transform: translateX(48px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes stripSlideFromLeft {
+  from {
+    opacity: 0.65;
+    transform: translateX(-48px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.strip-slide-right {
+  animation: stripSlideFromRight 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.strip-slide-left {
+  animation: stripSlideFromLeft 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 /* Trip Tide Overview Connected Day Tabs & Detail Panel */
 .overview-tabs-wrap {
   margin-top: 10px;
