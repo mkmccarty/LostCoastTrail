@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CandidateStartSummary } from '../utils/tripScorer';
-import { formatShortDate, parseYMD } from '../utils/permitUtils';
-import { Sparkles, CheckCircle2, AlertTriangle, Clock, Star } from 'lucide-react';
+import { addDaysYMD, formatShortDate, parseYMD } from '../utils/permitUtils';
+import { Sparkles, CheckCircle2, AlertTriangle, Clock, Star, GripHorizontal } from 'lucide-react';
 
 interface BestDatesStripProps {
   selectedStartDateStr: string;
@@ -9,6 +9,7 @@ interface BestDatesStripProps {
   candidates: CandidateStartSummary[];
   loading: boolean;
   onSelectTile: (ymd: string, index: number) => void;
+  onDragCenterTo: (newCenterYmd: string) => void;
 }
 
 const StarRating: React.FC<{ stars: 0 | 1 | 2 | 3; label: string }> = ({ stars, label }) => {
@@ -51,19 +52,104 @@ export const BestDatesStrip: React.FC<BestDatesStripProps> = ({
   candidates,
   loading,
   onSelectTile,
+  onDragCenterTo,
 }) => {
   const prevCenterRef = useRef<string>(stripCenterDateStr);
+  const suppressNextAnimRef = useRef<boolean>(false);
   const [slideDir, setSlideDir] = useState<'left' | 'right' | null>(null);
   const [animKey, setAnimKey] = useState<number>(0);
+
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const pointerDownRef = useRef<boolean>(false);
+  const draggingRef = useRef<boolean>(false);
+  const didDragRef = useRef<boolean>(false);
+  const dragStartXRef = useRef<number>(0);
+  const [isDragging, setIsDragging] = useState<boolean>(false);
+  const [dragOffsetPx, setDragOffsetPx] = useState<number>(0);
 
   useEffect(() => {
     const prev = prevCenterRef.current;
     if (prev !== stripCenterDateStr) {
-      setSlideDir(stripCenterDateStr > prev ? 'right' : 'left');
-      setAnimKey((k) => k + 1);
+      if (suppressNextAnimRef.current) {
+        suppressNextAnimRef.current = false;
+        setSlideDir(null);
+      } else {
+        setSlideDir(stripCenterDateStr > prev ? 'right' : 'left');
+        setAnimKey((k) => k + 1);
+      }
       prevCenterRef.current = stripCenterDateStr;
     }
   }, [stripCenterDateStr]);
+
+  const getTileStepPx = () => {
+    const w = gridRef.current?.clientWidth ?? 910;
+    return Math.max(120, w / 7);
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    pointerDownRef.current = true;
+    draggingRef.current = false;
+    didDragRef.current = false;
+    dragStartXRef.current = e.clientX;
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!pointerDownRef.current) return;
+    const dx = e.clientX - dragStartXRef.current;
+
+    if (!draggingRef.current && Math.abs(dx) >= 6) {
+      draggingRef.current = true;
+      didDragRef.current = true;
+      setIsDragging(true);
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore if capture is unavailable
+      }
+    }
+
+    if (!draggingRef.current) return;
+
+    const step = getTileStepPx();
+    if (dx <= -step * 0.75) {
+      const daysToAdvance = Math.max(1, Math.floor(-dx / step));
+      dragStartXRef.current -= daysToAdvance * step;
+      suppressNextAnimRef.current = true;
+      onDragCenterTo(addDaysYMD(stripCenterDateStr, daysToAdvance));
+      setDragOffsetPx(e.clientX - dragStartXRef.current);
+    } else if (dx >= step * 0.75) {
+      const daysBack = Math.max(1, Math.floor(dx / step));
+      dragStartXRef.current += daysBack * step;
+      suppressNextAnimRef.current = true;
+      onDragCenterTo(addDaysYMD(stripCenterDateStr, -daysBack));
+      setDragOffsetPx(e.clientX - dragStartXRef.current);
+    } else {
+      setDragOffsetPx(dx);
+    }
+  };
+
+  const finishDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!pointerDownRef.current) return;
+    pointerDownRef.current = false;
+
+    if (draggingRef.current) {
+      draggingRef.current = false;
+      setIsDragging(false);
+      setDragOffsetPx(0);
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore
+      }
+      // Clear didDragRef on next tick so trailing click event is suppressed
+      window.setTimeout(() => {
+        didDragRef.current = false;
+      }, 0);
+    }
+  };
 
   const animClass =
     slideDir === 'right'
@@ -99,23 +185,46 @@ export const BestDatesStrip: React.FC<BestDatesStripProps> = ({
             ★★★ Mid-day (≥90m from sunrise/sunset) · ★★☆ Good (≥30m) · ★☆☆ Near dawn/dusk
           </span>
         </div>
-        {loading && (
-          <span className="mono" style={{ fontSize: '0.73rem', color: 'var(--accent-ocean)' }}>
-            Evaluating 7-day window…
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <span
+            style={{
+              fontSize: '0.71rem',
+              color: 'var(--text-muted)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+            }}
+          >
+            <GripHorizontal size={12} /> Hold &amp; drag left/right to browse dates
           </span>
-        )}
+          {loading && (
+            <span className="mono" style={{ fontSize: '0.73rem', color: 'var(--accent-ocean)' }}>
+              Evaluating 7-day window…
+            </span>
+          )}
+        </div>
       </div>
 
       <div style={{ overflow: 'hidden' }}>
         <div
+          ref={gridRef}
           key={animKey}
           className={animClass}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={finishDrag}
+          onPointerCancel={finishDrag}
           style={{
             display: 'grid',
             gridTemplateColumns: 'repeat(7, minmax(130px, 1fr))',
             gap: 8,
             overflowX: 'auto',
             paddingBottom: 2,
+            cursor: isDragging ? 'grabbing' : 'grab',
+            userSelect: 'none',
+            touchAction: 'pan-y',
+            transform: dragOffsetPx !== 0 ? `translateX(${dragOffsetPx}px)` : undefined,
+            transition: isDragging ? 'none' : 'transform 0.15s ease-out',
           }}
         >
           {candidates.map((c, idx) => {
@@ -140,7 +249,10 @@ export const BestDatesStrip: React.FC<BestDatesStripProps> = ({
               <button
                 key={c.startDateStr}
                 type="button"
-                onClick={() => onSelectTile(c.startDateStr, idx)}
+                onClick={() => {
+                  if (didDragRef.current) return;
+                  onSelectTile(c.startDateStr, idx);
+                }}
                 title={c.ratingLabel}
                 style={{
                   textAlign: 'left',
@@ -154,7 +266,7 @@ export const BestDatesStrip: React.FC<BestDatesStripProps> = ({
                   }`,
                   borderRadius: 10,
                   padding: '8px 10px',
-                  cursor: 'pointer',
+                  cursor: isDragging ? 'grabbing' : 'pointer',
                   color: 'var(--text-primary)',
                   fontFamily: 'inherit',
                   transition: 'border-color 0.15s ease, background 0.15s ease',

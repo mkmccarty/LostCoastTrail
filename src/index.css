@@ -443,11 +443,11 @@ a:hover {
 }
 
 .strip-slide-right {
-  animation: stripSlideFromRight 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: stripSlideFromRight 0.96s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .strip-slide-left {
-  animation: stripSlideFromLeft 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: stripSlideFromLeft 0.96s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Trip Tide Overview Connected Day Tabs & Detail Panel */

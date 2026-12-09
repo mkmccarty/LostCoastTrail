@@ -599,6 +599,7 @@ export function App() {
             setStripCenterDateStr(ymd);
           }
         }}
+        onDragCenterTo={(newCenterYmd) => setStripCenterDateStr(newCenterYmd)}
       />
 
       {/* Main Dashboard Grid */}
