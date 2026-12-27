@@ -87,7 +87,7 @@ export function App() {
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
   const [groupSize, setGroupSize] = useState<number>(2);
   const [checklistChecked, setChecklistChecked] = useState<Record<string, boolean>>({});
-  const [mapExpandedMobile, setMapExpandedMobile] = useState<boolean>(false);
+  const [mapExpandedMobile, setMapExpandedMobile] = useState<boolean>(true);
   const copyTimeoutRef = useRef<number | null>(null);
 
   // Persist base settings to cookie whenever they change
