@@ -46,14 +46,7 @@ export const AlmanacCard: React.FC<AlmanacCardProps> = ({ startDateStr }) => {
       </div>
 
       {/* Monthly Climate Normals */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(4, 1fr)',
-          gap: 8,
-          marginBottom: 14,
-        }}
-      >
+      <div className="almanac-normals-grid">
         <div
           style={{
             background: 'var(--bg-panel-alt)',
@@ -160,16 +153,7 @@ export const AlmanacCard: React.FC<AlmanacCardProps> = ({ startDateStr }) => {
             {history.map((row) => (
               <div
                 key={row.year}
-                className="mono"
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '56px 1fr 90px 85px',
-                  alignItems: 'center',
-                  fontSize: '0.75rem',
-                  padding: '4px 6px',
-                  borderRadius: 6,
-                  background: 'var(--bg-panel)',
-                }}
+                className="mono almanac-history-row"
               >
                 <span style={{ fontWeight: 700, color: 'var(--accent-ocean)' }}>{row.year}</span>
                 <span>

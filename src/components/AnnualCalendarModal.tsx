@@ -108,46 +108,14 @@ export const AnnualCalendarModal: React.FC<AnnualCalendarModalProps> = ({
       aria-modal="true"
       aria-label="Annual Lost Coast Trail Tide Rating Calendar"
       onClick={onClose}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 950,
-        background: 'rgba(6, 11, 16, 0.82)',
-        backdropFilter: 'blur(6px)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 16,
-      }}
+      className="annual-modal-backdrop"
     >
       <div
-        className="card"
+        className="card annual-modal-card"
         onClick={(e) => e.stopPropagation()}
-        style={{
-          width: '100%',
-          maxWidth: 1180,
-          maxHeight: '90vh',
-          display: 'flex',
-          flexDirection: 'column',
-          background: 'var(--bg-panel)',
-          border: '1.5px solid var(--border-bright)',
-          boxShadow: '0 24px 64px rgba(0, 0, 0, 0.65)',
-          padding: '16px 20px',
-        }}
       >
         {/* Header */}
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-            paddingBottom: 12,
-            borderBottom: '1px solid var(--border)',
-            marginBottom: 12,
-          }}
-        >
+        <div className="annual-modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <Calendar size={18} color="#38bdf8" />
             <div>

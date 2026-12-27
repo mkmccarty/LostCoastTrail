@@ -566,6 +566,330 @@ a:hover {
   white-space: nowrap;
 }
 
+/* ==================== MOBILE & TOUCH RESPONSIVENESS ==================== */
+.permit-quota-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 12px;
+  font-size: 0.8rem;
+}
+
+.almanac-normals-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.almanac-history-row {
+  display: grid;
+  grid-template-columns: 56px 1fr 90px 85px;
+  align-items: center;
+  font-size: 0.75rem;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: var(--bg-panel);
+}
+
+.tide-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tide-slider-label {
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 132px;
+}
+
+.tide-slider-input {
+  flex: 1;
+  min-width: 140px;
+  cursor: pointer;
+}
+
+.tide-slider-value {
+  font-size: 0.84rem;
+  font-weight: 600;
+  min-width: 74px;
+  text-align: right;
+}
+
+.trip-tide-svg-wrap {
+  width: 100%;
+  overflow: hidden;
+  user-select: none;
+}
+
+.best-dates-scroll-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scroll-snap-type: x proximity;
+  padding-bottom: 4px;
+}
+
+.best-dates-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(130px, 1fr));
+  gap: 8px;
+  padding-bottom: 2px;
+}
+
+.best-dates-tile {
+  scroll-snap-align: start;
+}
+
+.mobile-map-toggle {
+  display: none;
+}
+
+.annual-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 950;
+  background: rgba(6, 11, 16, 0.82);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.annual-modal-card {
+  width: 100%;
+  max-width: 1180px;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-panel);
+  border: 1.5px solid var(--border-bright);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+  padding: 16px 20px;
+}
+
+.annual-modal-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 12px;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .btn {
+    min-height: 38px;
+    padding: 7px 12px;
+  }
+
+  .btn-icon {
+    min-width: 38px;
+    min-height: 38px;
+    padding: 7px;
+    justify-content: center;
+  }
+
+  .segmented button {
+    min-height: 36px;
+    padding: 6px 11px;
+  }
+
+  .endpoint-stepper-btn {
+    min-width: 34px;
+    min-height: 34px;
+    padding: 5px 8px;
+  }
+
+  .tide-slider-input {
+    height: 28px;
+  }
+
+  .tide-slider-input::-webkit-slider-thumb {
+    width: 22px;
+    height: 22px;
+  }
+}
+
+@media (max-width: 768px) {
+  .app-shell {
+    padding: 12px max(10px, env(safe-area-inset-right)) max(28px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  }
+
+  .top-header {
+    gap: 12px;
+    padding-bottom: 12px;
+    margin-bottom: 12px;
+  }
+
+  .brand-icon {
+    width: 34px;
+    height: 34px;
+  }
+
+  .brand-title h1 {
+    font-size: 1.05rem;
+    line-height: 1.25;
+  }
+
+  .brand-subtitle {
+    font-size: 0.72rem;
+    line-height: 1.35;
+  }
+
+  .controls-bar {
+    padding: 10px;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  .control-group {
+    flex-wrap: wrap;
+    width: 100%;
+    gap: 6px;
+  }
+
+  .control-label {
+    width: 100%;
+  }
+
+  .divider-v {
+    display: none;
+  }
+
+  /* Prevent iOS Safari auto-zoom on focus (<16px inputs) */
+  .date-input {
+    font-size: 16px;
+    padding: 6px 10px;
+    min-height: 38px;
+    flex: 1 1 150px;
+    min-width: 0;
+  }
+
+  .segmented {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .card {
+    padding: 12px;
+    border-radius: 12px;
+  }
+
+  .card-header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .card-title {
+    font-size: 0.9rem;
+  }
+
+  /* Put primary tide overview & schedule above the tall map on phones */
+  .main-grid {
+    gap: 12px;
+  }
+
+  .main-grid > .right-col {
+    order: 1;
+    gap: 12px;
+  }
+
+  .main-grid > .map-section-mobile {
+    order: 2;
+  }
+
+  .mobile-map-toggle {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+
+  .trip-tide-svg-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .trip-tide-svg-wrap > svg {
+    min-width: 580px;
+  }
+
+  .tide-slider-row {
+    gap: 6px 10px;
+  }
+
+  .tide-slider-label {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .tide-slider-value {
+    min-width: 0;
+    text-align: right;
+  }
+
+  .tide-slider-input {
+    order: 3;
+    flex: 1 0 100%;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .almanac-normals-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .almanac-history-row {
+    grid-template-columns: 44px 1fr auto auto;
+    gap: 8px;
+    font-size: 0.72rem;
+  }
+
+  .site-footer {
+    margin-top: 20px;
+    padding-top: 12px;
+    gap: 10px;
+  }
+
+  .site-footer-links {
+    white-space: normal;
+  }
+
+  .annual-modal-backdrop {
+    padding: 0;
+    align-items: stretch;
+  }
+
+  .annual-modal-card {
+    max-width: 100%;
+    max-height: 100dvh;
+    height: 100dvh;
+    border-radius: 0;
+    border: none;
+    padding: 12px max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+
+  .annual-modal-header {
+    gap: 8px;
+    padding-bottom: 10px;
+    margin-bottom: 10px;
+  }
+}
+
+@media (max-width: 480px) {
+  .permit-quota-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ==================== PRINT / PDF TRIP PACKET ==================== */
 .print-trip-sheet {
   display: none;

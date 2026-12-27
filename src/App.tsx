@@ -18,6 +18,7 @@ import {
 } from './utils/hikeTiming';
 import { loadSavedSettings, saveSettingsCookie } from './utils/settingsCookie';
 import { buildShareableTripUrl, parseTripStateFromUrl } from './utils/shareUrl';
+import { useIsMobile } from './hooks/useIsMobile';
 import { APP_GIT_HASH, APP_VERSION } from './version';
 import { CoastalMap } from './components/CoastalMap';
 import { TripTideOverview } from './components/TripTideOverview';
@@ -44,9 +45,13 @@ import {
   Printer,
   Github,
   Scale,
+  Map as MapIcon,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 
 export function App() {
+  const isMobile = useIsMobile(768);
   const initialUrlState = useMemo(() => parseTripStateFromUrl(), []);
   const initialCookieSettings = useMemo(() => loadSavedSettings(), []);
 
@@ -82,6 +87,7 @@ export function App() {
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
   const [groupSize, setGroupSize] = useState<number>(2);
   const [checklistChecked, setChecklistChecked] = useState<Record<string, boolean>>({});
+  const [mapExpandedMobile, setMapExpandedMobile] = useState<boolean>(false);
   const copyTimeoutRef = useRef<number | null>(null);
 
   // Persist base settings to cookie whenever they change
@@ -527,7 +533,7 @@ export function App() {
             onClick={() => jumpToTodayPlus(90)}
             title="Jump to 90 days from today (when permits open at 7 AM PT)"
           >
-            +90d (Permit Edge)
+            {isMobile ? '+90d' : '+90d (Permit Edge)'}
           </button>
           <button
             type="button"
@@ -570,7 +576,7 @@ export function App() {
               className={direction === 'N_TO_S' ? 'active' : ''}
               onClick={() => updateDirection('N_TO_S')}
             >
-              N → S (Mattole → Black Sands)
+              {isMobile ? 'N → S (Mattole)' : 'N → S (Mattole → Black Sands)'}
             </button>
             <button
               type="button"
@@ -578,7 +584,7 @@ export function App() {
               onClick={() => updateDirection('S_TO_N')}
             >
               <ArrowUpDown size={12} style={{ marginRight: 4, verticalAlign: 'middle' }} />
-              S → N (Black Sands → Mattole)
+              {isMobile ? 'S → N (Black Sands)' : 'S → N (Black Sands → Mattole)'}
             </button>
           </div>
         </div>
@@ -604,18 +610,34 @@ export function App() {
 
       {/* Main Dashboard Grid */}
       <div className="main-grid">
-        {/* Left: Interactive Coastal Map */}
-        <CoastalMap
-          direction={direction}
-          itinerary={itinerary}
-          dayPlans={dayPlans}
-          activeFromId={activeDay.fromId}
-          activeToId={activeDay.toId}
-          currentHeightFt={currentTideSample.heightFt}
-          currentSlopeFtPerHr={currentTideSample.slopeFtPerHr}
-          selectedMinutes={selectedMinutes}
-          selectedDateStr={activeDateStr}
-        />
+        {/* Left: Interactive Coastal Map (collapsible & ordered below primary cards on mobile) */}
+        <div className="map-section-mobile">
+          <button
+            type="button"
+            className="btn mobile-map-toggle"
+            onClick={() => setMapExpandedMobile((v) => !v)}
+            aria-expanded={mapExpandedMobile}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 600 }}>
+              <MapIcon size={16} color="#2dd4bf" />
+              Interactive Coastal Map
+            </span>
+            {mapExpandedMobile ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+          </button>
+          {(!isMobile || mapExpandedMobile) && (
+            <CoastalMap
+              direction={direction}
+              itinerary={itinerary}
+              dayPlans={dayPlans}
+              activeFromId={activeDay.fromId}
+              activeToId={activeDay.toId}
+              currentHeightFt={currentTideSample.heightFt}
+              currentSlopeFtPerHr={currentTideSample.slopeFtPerHr}
+              selectedMinutes={selectedMinutes}
+              selectedDateStr={activeDateStr}
+            />
+          )}
+        </div>
 
         {/* Right: Unified Trip Tide Overview (with Day Detail Tabs) + Schedule + Permit & Checklist */}
         <div className="right-col">

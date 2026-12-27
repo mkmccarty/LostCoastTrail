@@ -1,7 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CandidateStartSummary } from '../utils/tripScorer';
 import { addDaysYMD, formatShortDate, parseYMD } from '../utils/permitUtils';
-import { Sparkles, CheckCircle2, AlertTriangle, Clock, Star, GripHorizontal } from 'lucide-react';
+import { useIsMobile } from '../hooks/useIsMobile';
+import {
+  Sparkles,
+  CheckCircle2,
+  AlertTriangle,
+  Clock,
+  Star,
+  GripHorizontal,
+  ChevronLeft,
+  ChevronRight,
+} from 'lucide-react';
 
 interface BestDatesStripProps {
   selectedStartDateStr: string;
@@ -54,6 +64,7 @@ export const BestDatesStrip: React.FC<BestDatesStripProps> = ({
   onSelectTile,
   onDragCenterTo,
 }) => {
+  const isMobile = useIsMobile(768);
   const prevCenterRef = useRef<string>(stripCenterDateStr);
   const suppressNextAnimRef = useRef<boolean>(false);
   const [slideDir, setSlideDir] = useState<'left' | 'right' | null>(null);
@@ -87,6 +98,7 @@ export const BestDatesStrip: React.FC<BestDatesStripProps> = ({
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isMobile) return;
     if (e.button !== 0) return;
     pointerDownRef.current = true;
     draggingRef.current = false;
@@ -185,18 +197,41 @@ export const BestDatesStrip: React.FC<BestDatesStripProps> = ({
             ★★★ Mid-day (≥90m from sunrise/sunset) · ★★☆ Good (≥30m) · ★☆☆ Near dawn/dusk
           </span>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span
-            style={{
-              fontSize: '0.71rem',
-              color: 'var(--text-muted)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 4,
-            }}
-          >
-            <GripHorizontal size={12} /> Hold &amp; drag left/right to browse dates
-          </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          {isMobile ? (
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <button
+                type="button"
+                className="btn btn-icon"
+                onClick={() => onDragCenterTo(addDaysYMD(stripCenterDateStr, -3))}
+                title="Previous dates"
+                aria-label="Previous dates"
+              >
+                <ChevronLeft size={15} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-icon"
+                onClick={() => onDragCenterTo(addDaysYMD(stripCenterDateStr, 3))}
+                title="Next dates"
+                aria-label="Next dates"
+              >
+                <ChevronRight size={15} />
+              </button>
+            </div>
+          ) : (
+            <span
+              style={{
+                fontSize: '0.71rem',
+                color: 'var(--text-muted)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+              }}
+            >
+              <GripHorizontal size={12} /> Hold &amp; drag left/right to browse dates
+            </span>
+          )}
           {loading && (
             <span className="mono" style={{ fontSize: '0.73rem', color: 'var(--accent-ocean)' }}>
               Evaluating 7-day window…
@@ -205,24 +240,19 @@ export const BestDatesStrip: React.FC<BestDatesStripProps> = ({
         </div>
       </div>
 
-      <div style={{ overflow: 'hidden' }}>
+      <div className={isMobile ? 'best-dates-scroll-wrap' : undefined} style={isMobile ? undefined : { overflow: 'hidden' }}>
         <div
           ref={gridRef}
           key={animKey}
-          className={animClass}
+          className={`best-dates-grid ${animClass}`}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={finishDrag}
           onPointerCancel={finishDrag}
           style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(7, minmax(130px, 1fr))',
-            gap: 8,
-            overflowX: 'auto',
-            paddingBottom: 2,
-            cursor: isDragging ? 'grabbing' : 'grab',
-            userSelect: 'none',
-            touchAction: 'pan-y',
+            cursor: isMobile ? 'default' : isDragging ? 'grabbing' : 'grab',
+            userSelect: isMobile ? 'auto' : 'none',
+            touchAction: isMobile ? 'auto' : 'pan-y',
             transform: dragOffsetPx !== 0 ? `translateX(${dragOffsetPx}px)` : undefined,
             transition: isDragging ? 'none' : 'transform 0.15s ease-out',
           }}
@@ -249,6 +279,7 @@ export const BestDatesStrip: React.FC<BestDatesStripProps> = ({
               <button
                 key={c.startDateStr}
                 type="button"
+                className="best-dates-tile"
                 onClick={() => {
                   if (didDragRef.current) return;
                   onSelectTile(c.startDateStr, idx);

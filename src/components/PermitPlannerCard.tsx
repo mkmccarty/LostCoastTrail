@@ -132,15 +132,7 @@ export const PermitPlannerCard: React.FC<PermitPlannerCardProps> = ({
       </div>
 
       {/* Quota & Fee Grid */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: '1fr 1fr',
-          gap: 10,
-          marginBottom: 12,
-          fontSize: '0.8rem',
-        }}
-      >
+      <div className="permit-quota-grid">
         <div
           style={{
             background: 'var(--bg-panel-alt)',

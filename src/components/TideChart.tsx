@@ -595,17 +595,13 @@ export const TideChart: React.FC<TideChartProps> = ({
           borderTop: '1px solid var(--border)',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <div className="tide-slider-row">
           <span
+            className="tide-slider-label"
             style={{
               fontSize: '0.78rem',
               color: 'var(--text-primary)',
               fontWeight: 600,
-              whiteSpace: 'nowrap',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 5,
-              minWidth: 132,
             }}
           >
             <Footprints size={14} color={planColor} />
@@ -618,12 +614,10 @@ export const TideChart: React.FC<TideChartProps> = ({
             step={6}
             value={dayPlan.startMinutes}
             onChange={(e) => onChangeDayStart(Number(e.target.value))}
-            style={{ flex: 1, minWidth: 140, accentColor: planColor, cursor: 'pointer' }}
+            className="tide-slider-input"
+            style={{ accentColor: planColor }}
           />
-          <span
-            className="mono"
-            style={{ fontSize: '0.84rem', fontWeight: 600, minWidth: 74, textAlign: 'right' }}
-          >
+          <span className="mono tide-slider-value">
             {dayPlan.startLabel}
           </span>
           {dayPlan.isUserAdjusted && (
@@ -639,16 +633,12 @@ export const TideChart: React.FC<TideChartProps> = ({
           )}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <div className="tide-slider-row">
           <span
+            className="tide-slider-label"
             style={{
               fontSize: '0.76rem',
               color: 'var(--text-secondary)',
-              whiteSpace: 'nowrap',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 5,
-              minWidth: 132,
             }}
           >
             {selectedMinutes >= daylight.sunriseMinutes &&
@@ -666,16 +656,14 @@ export const TideChart: React.FC<TideChartProps> = ({
             step={6}
             value={selectedMinutes}
             onChange={(e) => onSelectMinutes(Number(e.target.value))}
-            style={{ flex: 1, minWidth: 140, accentColor: '#38bdf8', cursor: 'pointer' }}
+            className="tide-slider-input"
+            style={{ accentColor: '#38bdf8' }}
           />
           <span
-            className="mono"
+            className="mono tide-slider-value"
             style={{
               fontSize: '0.82rem',
               color: 'var(--text-secondary)',
-              fontWeight: 600,
-              minWidth: 74,
-              textAlign: 'right',
             }}
           >
             {formatMinutesAsTime(selectedMinutes)}

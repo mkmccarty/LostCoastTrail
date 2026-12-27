@@ -199,7 +199,7 @@ export const TripTideOverview: React.FC<TripTideOverviewProps> = ({
       </div>
 
       {/* Multi-Day Continuous Tide SVG */}
-      <div style={{ width: '100%', overflow: 'hidden', userSelect: 'none' }}>
+      <div className="trip-tide-svg-wrap">
         <svg
           ref={svgRef}
           viewBox={`0 0 ${W} ${H}`}
