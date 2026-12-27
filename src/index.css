@@ -791,18 +791,13 @@ a:hover {
     font-size: 0.9rem;
   }
 
-  /* Put primary tide overview & schedule above the tall map on phones */
+  /* Keep coastal map before the trip tide overview on mobile */
   .main-grid {
     gap: 12px;
   }
 
   .main-grid > .right-col {
-    order: 1;
     gap: 12px;
-  }
-
-  .main-grid > .map-section-mobile {
-    order: 2;
   }
 
   .mobile-map-toggle {
