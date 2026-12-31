@@ -32,6 +32,7 @@ import { AnnualCalendarModal } from './components/AnnualCalendarModal';
 import { PrintTripSheet } from './components/PrintTripSheet';
 import { CalendarActionMenu } from './components/CalendarActionMenu';
 import { buildEntireTripCalendarEvent } from './utils/calendarUtils';
+import { downloadTripGpx } from './utils/gpxUtils';
 import {
   Mountain,
   ChevronLeft,
@@ -48,6 +49,7 @@ import {
   Map as MapIcon,
   ChevronDown,
   ChevronUp,
+  Route,
 } from 'lucide-react';
 
 export function App() {
@@ -177,6 +179,18 @@ export function App() {
     window.setTimeout(() => {
       document.title = prevTitle;
     }, 500);
+  };
+
+  const handleExportGpx = () => {
+    downloadTripGpx({
+      startDateStr,
+      direction,
+      itinerary,
+      dayPlans,
+      tidesByDate: tideResult?.byDate ?? {},
+      groupSize,
+      shareUrl: currentShareUrl,
+    });
   };
 
   const handleToggleChecklistItem = (id: string) => {
@@ -453,6 +467,15 @@ export function App() {
               }).scheduleText
             }
           />
+          <button
+            type="button"
+            className="btn"
+            style={{ fontSize: '0.79rem', padding: '6px 11px' }}
+            onClick={handleExportGpx}
+            title="Download GPX 1.1 file (route, camp waypoints & tide-window notes) for Backpacking Light TRIPS, CalTopo, Gaia GPS, and other services"
+          >
+            <Route size={15} /> Export GPX
+          </button>
           <button
             type="button"
             className="btn"
