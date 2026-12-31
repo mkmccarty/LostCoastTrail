@@ -9,11 +9,10 @@ import {
   getZoneLegSegment,
 } from '../data/trailData';
 import {
-  TrackPoint,
-  ZONE2_COOSKIE_INDEX,
-  ZONE2_PACE_MPH,
-  ZONE2_TRACK_POINTS,
-} from '../data/zone2Track';
+  FULL_TRAIL_TRACK,
+  FULL_TRACK_WAYPOINT_INDEX,
+  TrailTrackPoint,
+} from '../data/fullTrailTrack';
 import { pacificWallTimeToUtcDate } from './calendarUtils';
 import { DayHikePlan, travelMinutesBetweenMiles } from './hikeTiming';
 import { addDaysYMD, formatDisplayDate, formatShortDate } from './permitUtils';
@@ -30,26 +29,18 @@ export interface GpxExportInput {
   shareUrl?: string;
 }
 
-const INTERPOLATION_STEP_MILES = 0.5;
-
-const ZONE2_NODE_INDEX: Record<string, number> = {
-  'sea-lion-gulch': 0,
-  'cooskie-creek': ZONE2_COOSKIE_INDEX,
-  'randall-creek': ZONE2_TRACK_POINTS.length - 1,
-};
-
 /**
- * Returns the real GPX track points for a consecutive waypoint pair inside Zone 2
- * (Sea Lion Gulch <-> Cooskie Creek <-> Randall Creek), or null otherwise.
+ * Returns the coastline-hugging track points between any two trail waypoints
+ * (reversed automatically when hiking South -> North).
  */
-function getZone2SubTrack(fromId: string, toId: string): TrackPoint[] | null {
-  const iA = ZONE2_NODE_INDEX[fromId];
-  const iB = ZONE2_NODE_INDEX[toId];
+function getFullSubTrack(fromId: string, toId: string): TrailTrackPoint[] | null {
+  const iA = FULL_TRACK_WAYPOINT_INDEX[fromId];
+  const iB = FULL_TRACK_WAYPOINT_INDEX[toId];
   if (iA === undefined || iB === undefined || iA === iB) return null;
   if (iA < iB) {
-    return ZONE2_TRACK_POINTS.slice(iA, iB + 1);
+    return FULL_TRAIL_TRACK.slice(iA, iB + 1);
   }
-  return ZONE2_TRACK_POINTS.slice(iB, iA + 1).reverse();
+  return FULL_TRAIL_TRACK.slice(iB, iA + 1).reverse();
 }
 
 function escapeXml(value: string): string {
@@ -338,44 +329,29 @@ export function buildTripGpxContent(input: GpxExportInput): string {
       const b = legWaypoints[i + 1];
       const jStart = i === 0 ? 0 : 1;
 
-      // Use real GPS coordinates & elevations for Zone 2 (timed at 1.0 mph)
-      const z2Points = getZone2SubTrack(a.id, b.id);
-      if (z2Points && z2Points.length >= 2) {
+      const subPts = getFullSubTrack(a.id, b.id);
+      if (subPts && subPts.length >= 2) {
         const segStartElapsedMin = travelMinutesBetweenMiles(startWp.mileNtoS, a.mileNtoS);
-        const segBaseCumMi = z2Points[0].cumMi;
-        for (let j = jStart; j < z2Points.length; j++) {
-          const pt = z2Points[j];
-          const segDistMi = Math.abs(pt.cumMi - segBaseCumMi);
-          const elapsedMin = segStartElapsedMin + (segDistMi / ZONE2_PACE_MPH) * 60;
+        const segEndElapsedMin = travelMinutesBetweenMiles(startWp.mileNtoS, b.mileNtoS);
+        const segDurationMin = segEndElapsedMin - segStartElapsedMin;
+        const baseCumMi = subPts[0].cumMi;
+        const totalSegCumMi = Math.abs(subPts[subPts.length - 1].cumMi - baseCumMi) || 1;
+
+        for (let j = jStart; j < subPts.length; j++) {
+          const pt = subPts[j];
+          const frac = Math.abs(pt.cumMi - baseCumMi) / totalSegCumMi;
+          const elapsedMin = segStartElapsedMin + frac * segDurationMin;
 
           lines.push(`      <trkpt lat="${pt.lat.toFixed(6)}" lon="${pt.lon.toFixed(6)}">`);
-          lines.push(`        <ele>${pt.ele.toFixed(1)}</ele>`);
+          if (pt.ele !== undefined) {
+            lines.push(`        <ele>${pt.ele.toFixed(1)}</ele>`);
+          }
           if (plan) {
             const isoTime = formatIsoUtcFromPacificMinutes(dateStr, plan.startMinutes + elapsedMin);
             lines.push(`        <time>${isoTime}</time>`);
           }
           lines.push('      </trkpt>');
         }
-        continue;
-      }
-
-      const segMiles = Math.abs(b.mileNtoS - a.mileNtoS);
-      const steps = Math.max(1, Math.ceil(segMiles / INTERPOLATION_STEP_MILES));
-
-      // Emit start point on first segment, then interpolated + end points
-      for (let j = jStart; j <= steps; j++) {
-        const t = j / steps;
-        const lat = a.lat + (b.lat - a.lat) * t;
-        const lon = a.lon + (b.lon - a.lon) * t;
-        const mileNtoS = a.mileNtoS + (b.mileNtoS - a.mileNtoS) * t;
-
-        lines.push(`      <trkpt lat="${lat.toFixed(6)}" lon="${lon.toFixed(6)}">`);
-        if (plan) {
-          const elapsedMin = travelMinutesBetweenMiles(startWp.mileNtoS, mileNtoS);
-          const isoTime = formatIsoUtcFromPacificMinutes(dateStr, plan.startMinutes + elapsedMin);
-          lines.push(`        <time>${isoTime}</time>`);
-        }
-        lines.push('      </trkpt>');
       }
     }
 
