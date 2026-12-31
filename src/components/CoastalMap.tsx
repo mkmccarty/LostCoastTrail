@@ -24,6 +24,7 @@ import {
   CheckCircle2,
   Info,
   Clock,
+  ExternalLink,
 } from 'lucide-react';
 
 interface CoastalMapProps {
@@ -97,6 +98,21 @@ interface PlannedSegmentEntry {
   dateStr: string;
   crossing: PlannedZoneCrossing;
 }
+
+const TRAIL_GUIDE_LINKS = [
+  {
+    label: 'AllTrails',
+    url: 'https://www.alltrails.com/trail/us/california/lost-coast-trail-mattole-to-black-sands-beach',
+  },
+  {
+    label: 'Gaia GPS',
+    url: 'https://www.gaiagps.com/hike/1831/black-sands-beach-via-lost-coast-trail/',
+  },
+  {
+    label: 'onX Backcountry',
+    url: 'https://www.onxmaps.com/backcountry/trails/hiking/us/california/the-lost-coast-trail-jx06pg48e6ko',
+  },
+];
 
 export const CoastalMap: React.FC<CoastalMapProps> = ({
   direction,
@@ -877,6 +893,45 @@ export const CoastalMap: React.FC<CoastalMapProps> = ({
           )}
         </div>
       )}
+
+      {/* External Backpacking & Trail Map Links */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 6,
+          paddingTop: 4,
+          borderTop: '1px solid var(--border)',
+        }}
+      >
+        <span
+          style={{
+            fontSize: '0.72rem',
+            color: 'var(--text-secondary)',
+            marginRight: 2,
+          }}
+        >
+          Trail maps:
+        </span>
+        {TRAIL_GUIDE_LINKS.map((link) => (
+          <a
+            key={link.label}
+            href={link.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn"
+            style={{
+              fontSize: '0.73rem',
+              padding: '4px 8px',
+              textDecoration: 'none',
+            }}
+          >
+            {link.label}
+            <ExternalLink size={11} style={{ opacity: 0.75 }} />
+          </a>
+        ))}
+      </div>
     </div>
   );
 };
